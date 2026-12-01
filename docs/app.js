@@ -624,6 +624,37 @@
   // sin contarlo a él: así un papel raro no deforma su propia referencia y la forma de la curva no importa.
   // Positivo: rinde más que sus vecinos (relativamente barato). Negativo: rinde menos (relativamente caro).
   // Papeles a menos de un mes del vencimiento quedan afuera: su TIR salta mucho con cualquier cambio de precio.
+  // Tasa forward: la que el mercado descuenta para el tramo entre un papel anterior de la curva (al menos minGap antes)
+  // y este. Sale de comparar el rendimiento acumulado de los dos (g = cuánto rinde $1 hasta ese plazo). El primer tramo
+  // arranca hoy. Si la forward está por debajo de la tasa de hoy, el mercado espera tasas más bajas para ese tramo.
+  // x: plazo (días o duration en años); k: lo lleva a tasa mensual (30 días) o anual (1 año).
+  function forwards(rows, xf, gf, minGap, k) {
+    const ps = rows.filter((r) => r.opero !== false).map((r) => ({ t: r.ticker, x: xf(r), g: gf(r) }))
+      .filter((p) => p.x > 0 && p.g > 0 && Number.isFinite(p.x) && Number.isFinite(p.g)).sort((a, b) => a.x - b.x);
+    const out = {};
+    for (const p of ps) {
+      const q = [{ t: "hoy", x: 0, g: 1 }, ...ps].filter((o) => o.x <= p.x - minGap).pop();
+      if (q) out[p.t] = { v: (Math.pow(p.g / q.g, k / (p.x - q.x)) - 1) * 100, desde: q.t };
+    }
+    return out;
+  }
+  const fwCell = (f, d = 2) => (f ? `${pct(f.v, d)}<span class="sub">${f.desde === "hoy" ? "desde hoy" : "desde " + esc(f.desde)}</span>` : `<span class="na">—</span>`);
+  // Bonos (TIR anual): bono contra bono las forwards saltan mucho (un papel caro o barato las distorsiona), así que
+  // se calculan sobre la curva ajustada (la línea del gráfico) entre plazos fijos de duration.
+  function tramosFw(rows, plazos) {
+    const ps = rows.filter((r) => r.tir != null && r.dur_mod > 0).map((r) => ({ x: r.dur_mod, y: r.tir, sinop: r.opero === false })).sort((a, b) => a.x - b.x);
+    const fit = ajusteLog(ps); if (!fit) return [];
+    const lo = ps[0].x * 0.8, hi = ps[ps.length - 1].x * 1.05, out = [];
+    for (let i = 0; i < plazos.length - 1; i++) {
+      const [a, b] = [plazos[i], plazos[i + 1]]; if (a < lo || b > hi) continue;
+      const ra = fit.f(a) / 100, rb = fit.f(b) / 100;
+      out.push({ tramo: [a, b], ra: ra * 100, rb: rb * 100, fw: (Math.pow(Math.pow(1 + rb, b) / Math.pow(1 + ra, a), 1 / (b - a)) - 1) * 100 });
+    }
+    return out;
+  }
+  const anios = (v) => (v < 1 ? `${fmt(v * 12, 0)} m` : `${fmt(v, v % 1 ? 1 : 0)} a`);
+  const FW_TIT = (u) => `<span title="Tasa forward: la que descuenta el mercado entre el papel indicado debajo y este (${u}). Por debajo de la tasa de hoy: el mercado espera tasas más bajas en ese tramo">Forward</span>`;
+
   function vsCurva(rows, xk, yk, minX) {
     const ps = rows.filter((r) => r[xk] != null && r[yk] != null && r[xk] > 0).map((r) => ({ x: Math.log(r[xk]), raw: r[xk], y: r[yk], ok: r.opero !== false, t: r.ticker }));
     const out = {};
@@ -727,9 +758,10 @@
         rem.ipc_mensual ? [["IPC mensual (mediana)", ...rem.ipc_mensual.map((r) => pct(r.mediana, 1)), pct(rem.ipc_12m, 1)]] : [])
       + ((rem.tipo_cambio || []).length ? table(["", ...rem.tipo_cambio.map((r) => r.mes.slice(5, 7) + "/" + r.mes.slice(2, 4))], [["Dólar mayorista esperado", ...rem.tipo_cambio.map((r) => fmt(r.mediana, 0))]]) : "") + sorpHtml;
     const fu = blk(D, "futuros_dolar") || {};
-    const futHtml = table(["Contrato", "Vto.", "Días", "Precio", "Var. día", "Tasa efectiva", "TNA", "TEA", "Int. abierto"],
-        (fu.contratos || []).map((c) => [esc(c.especie), dmy(c.vto), c.dias, fmt(c.precio, 2), chg(c.var), pct(c.tasa_efectiva), pct(c.tna), pct(c.tea), fmt(c.interes_abierto, 0)]))
-      + `<div class="note">Cierres oficiales de A3 (ex Matba-Rofex). Tasas implícitas contra el mayorista A3500 ${fmt(fu.spot, 2)}: efectiva = futuro ÷ mayorista − 1; TNA en base 365.</div>`;
+    const fwFut = fu.spot ? forwards((fu.contratos || []).map((c) => ({ ...c, ticker: c.especie })), (c) => c.dias, (c) => (c.precio ? c.precio / fu.spot : NaN), 20, 30) : {};
+    const futHtml = table(["Contrato", "Vto.", "Días", "Precio", "Var. día", "Tasa efectiva", "TNA", "TEA", `<span title="Devaluación mensual que descuenta el mercado entre el contrato indicado debajo y este">Dev. forward mensual</span>`, "Int. abierto"],
+        (fu.contratos || []).map((c) => [esc(c.especie), dmy(c.vto), c.dias, fmt(c.precio, 2), chg(c.var), pct(c.tasa_efectiva), pct(c.tna), pct(c.tea), fwCell(fwFut[c.especie]), fmt(c.interes_abierto, 0)]))
+      + `<div class="note">Cierres oficiales de A3 (ex Matba-Rofex). Tasas implícitas contra el mayorista A3500 ${fmt(fu.spot, 2)}: efectiva = futuro ÷ mayorista − 1; TNA en base 365. Devaluación forward: la mensual implícita entre el vencimiento del contrato indicado debajo y el de este (el primero, desde hoy); permite ver en qué meses el mercado concentra la suba del dólar.</div>`;
     return `<div class="cols-2"><div class="view">${panel("Dólares", dolHtml, { lead: true, meta: meta(P, "dolares") })}${panel("Riesgo país", riesgoHtml, { meta: meta(D, "riesgo_pais") })}</div>
       <div class="view">${panel("BCRA", bcraHtml, { meta: meta(D, "ar_bcra") })}${panel("Tasas de referencia", tasasHtml, { meta: meta(D, "ar_bcra") })}${panel("Inflación y actividad", actHtml, { meta: meta(D, "rem") })}</div></div>
       ${panel("Dólar futuro", futHtml, { meta: meta(D, "futuros_dolar") })}`;
@@ -760,7 +792,13 @@
         const lect = x.pctl == null ? `<span class="na">—</span>` : x.pctl >= 80 ? chip("verde", `${h.local} barato`) : x.pctl <= 20 ? chip("rojo", `${h.local} caro`) : chip("amarillo", "Normal");
         return Object.assign([`${h.local} – ${h.ny}`, `<b>${fmt(x.valor, 0)} pb</b>`, chg(x.d_mes, 0, " pb"), `${fmt(h.min12, 0)} – ${fmt(h.max12, 0)} pb`, x.pctl != null ? fmt(x.pctl, 0) : "—", spark(h.serie, null), lect], { ind: "ley:" + h.local, cls: "clic" }); }), [0])
       + `<div class="note">TIR del bono de ley argentina menos la de su gemelo de ley Nueva York, en pb. Positiva: el de ley local rinde más (el mercado cobra la menor protección legal). Lectura según dónde está dentro de su rango de 12 meses: percentil 80 o más, el de ley local está barato contra su par; 20 o menos, caro. Hoy: con los precios en vivo; la historia sale de las fichas diarias. Clic en cada par para ver su interpretación.</div>` : `<div class="empty">Se calcula con la historia de las fichas (corrida diaria).</div>`;
-    return `${rueda()}<div class="cols-split"><div class="view">${tablas}${panel("Ley local vs ley Nueva York", leyHtml, { meta: meta(D, "fichas_bonos") })}</div><div class="sticky">${grafico}</div></div>
+    const PL = [1, 2, 3, 4, 5, 6], tN = tramosFw(ny, PL), tA = tramosFw(ar, PL);
+    const claves = [...new Set([...tN, ...tA].map((t) => t.tramo.join("-")))].sort((x, y) => parseFloat(x) - parseFloat(y));
+    const fwUsd = claves.length ? panel("Tasas forward en dólares", table(["Tramo de duration", "Ley NY", "Ley local"], claves.map((k) => {
+        const n = tN.find((t) => t.tramo.join("-") === k), a = tA.find((t) => t.tramo.join("-") === k), [x, y] = k.split("-").map(Number);
+        return [`${anios(x)} → ${anios(y)}`, n ? pct(n.fw, 1) : "—", a ? pct(a.fw, 1) : "—"]; }), [0])
+      + `<div class="note">TIR anual que descuenta el mercado para cada tramo, calculada sobre la curva ajustada (la línea del gráfico), no bono contra bono, que salta mucho. Si las forwards largas son más bajas que la TIR corta, el mercado espera que el riesgo de crédito baje con el tiempo; si son más altas, que siga alto o empeore.</div>`, { src: "" }) : "";
+    return `${rueda()}<div class="cols-split"><div class="view">${tablas}${panel("Ley local vs ley Nueva York", leyHtml, { meta: meta(D, "fichas_bonos") })}</div><div class="sticky">${grafico}${fwUsd}</div></div>
       ${panel("BOPREAL", table(BH, bop.map(bRow)) + `<div class="note">Serie 1 (A a D): vencimiento 31/10/27. Serie 2028 (A8, B8): sin flujos cargados, se muestra solo el precio.</div>`, { meta: m })}`;
   }
 
@@ -773,16 +811,20 @@
       ${(blk(P, "cauciones") || []).map((c) => `<span><b>Caución ${c.plazo} d</b> ${pct(c.tna)} TNA</span>`).join("")}
       <span><b>CER</b> ${fmt(bc.cer?.valor, 2)}</span><span><b>UVA</b> ${fmt(bc.uva?.valor, 2)}</span></div>`;
     const vcF = vsCurva(pf, "dias", "tem", 30), vcC = vsCurva(cer, "dur_mod", "tir", 0.08);
-    const fija = panel("Tasa fija · LECAP y BONCAP", table(["Ticker", "Tipo", "Vto.", "Días", "Precio", "Dif", "Pago final", "TEM", `<span title="Cambio de la TEM en el último mes, en pb de TEM">TEM 1 m</span>`, `<span title="TEM de la letra menos la de la curva ajustada a su plazo, en pb de TEM. Positivo: rinde más que sus vecinos (barata)">vs curva</span>`, "TNA", "TIREA"],
-        pf.map((r) => fila(r, [tk(r), r.tipo, dmy(r.vto), r.dias, fmt(r.precio, 2), chg(r.d), fmt(r.pago_final, 2), pct(r.tem), dTasa(r.tem, (atras()[r.ticker] || {}).m), vcCell(vcF[r.ticker]), pct(r.tna, 1), pct(r.tirea, 1)])))
+    const fwF = forwards(pf, (r) => r.dias, (r) => (r.pago_final && r.precio ? r.pago_final / r.precio : NaN), 20, 30);
+    const fija = panel("Tasa fija · LECAP y BONCAP", table(["Ticker", "Tipo", "Vto.", "Días", "Precio", "Dif", "Pago final", "TEM", `<span title="Cambio de la TEM en el último mes, en pb de TEM">TEM 1 m</span>`, `<span title="TEM de la letra menos la de la curva ajustada a su plazo, en pb de TEM. Positivo: rinde más que sus vecinos (barata)">vs curva</span>`, FW_TIT("TEM, entre vencimientos"), "TNA", "TIREA"],
+        pf.map((r) => fila(r, [tk(r), r.tipo, dmy(r.vto), r.dias, fmt(r.precio, 2), chg(r.d), fmt(r.pago_final, 2), pct(r.tem), dTasa(r.tem, (atras()[r.ticker] || {}).m), vcCell(vcF[r.ticker]), fwCell(fwF[r.ticker]), pct(r.tna, 1), pct(r.tirea, 1)])))
       + (() => { const la = blk(D, "lecaps_auto") || {}, sinPago = pf.filter((r) => r.pago_final == null).map((r) => r.ticker);
-          return `<div class="note">"vs curva": pb de TEM por encima (verde, relativamente barata) o por debajo (roja, cara) de lo que marcan sus 4 vecinos de plazo; con menos de 30 días no se calcula. Las letras nuevas se suman solas: el pago final se calcula con la TEM y la fecha de emisión de la ficha de BYMA (o del resultado de licitación de Finanzas).${(la.automaticas || []).length ? ` Calculadas automáticamente: ${esc(la.automaticas.join(", "))}.` : ""}${sinPago.length ? ` Todavía sin condiciones publicadas: ${esc(sinPago.join(", "))} (se reintenta cada día).` : ""}</div>`; })(), { lead: true, meta: m });
+          return `<div class="note">"vs curva": pb de TEM por encima (verde, relativamente barata) o por debajo (roja, cara) de lo que marcan sus 4 vecinos de plazo; con menos de 30 días no se calcula. Forward: TEM que el mercado descuenta para el tramo entre el vencimiento de la letra indicada debajo (al menos 20 días antes) y el de esta; si va bajando a lo largo de la curva, el mercado espera bajas de tasa. Las letras nuevas se suman solas: el pago final se calcula con la TEM y la fecha de emisión de la ficha de BYMA (o del resultado de licitación de Finanzas).${(la.automaticas || []).length ? ` Calculadas automáticamente: ${esc(la.automaticas.join(", "))}.` : ""}${sinPago.length ? ` Todavía sin condiciones publicadas: ${esc(sinPago.join(", "))} (se reintenta cada día).` : ""}</div>`; })(), { lead: true, meta: m });
     const cerT = panel("Bonos CER", table(["Ticker", "Vto.", "Días", "Precio", "Dif", "TIR real", "TIR 1 m", "vs curva", "MD"],
         cer.map((r) => fila(r, [tk(r) + (r.auto ? `<span class="sub" title="Dado de alta automáticamente con la ficha de BYMA">auto</span>` : ""), dmy(r.vto), r.dias_vto ?? "—", fmt(r.precio, 2), chg(r.d), pct(r.tir), dTasa(r.tir, (atras()[r.ticker] || {}).m), vcCell(vcC[r.ticker]), fmt(r.dur_mod, 2)])))
       + `<div class="note">TIR real: precio deflactado por CER (t−10 hábiles) sobre el CER inicial de cada bono. "vs curva": pb de TIR por encima (verde, barato) o por debajo (rojo, caro) de lo que marcan sus 4 vecinos de duration. Los CER con cupón y amortización (TX) suelen rendir distinto a los cero cupón por su estructura, no necesariamente por estar baratos.</div>`, { meta: m });
     const cerCurva = panel("Curva CER", curve([{ name: "TIR real", cls: "s2", fit: true, points: cer.filter((r) => r.tir != null).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
         { name: "Hace 1 mes (punteada)", cls: "ghost", fit: true, nodots: true, nolabel: true, ghost: true, points: curvaAtras(cer, "dur_mod", "tir", 30 / 365) }],
-        { xlabel: "Duration modificada (años)", ylabel: "TIR real %", title: "Curva CER" }), { src: "" });
+        { xlabel: "Duration modificada (años)", ylabel: "TIR real %", title: "Curva CER" })
+      + (() => { const t = tramosFw(cer, [0.25, 0.5, 1, 1.5, 2, 3]); return t.length ? `<h3>Tasas forward reales</h3>` + table(["Tramo de duration", "TIR real al inicio", "TIR real al final", "Forward real"],
+          t.map((x) => [`${anios(x.tramo[0])} → ${anios(x.tramo[1])}`, pct(x.ra, 1), pct(x.rb, 1), `<b>${pct(x.fw, 1)}</b>`]), [0])
+          + `<div class="note">Tasa real anual (por encima del CER) que descuenta el mercado para cada tramo, sobre la curva ajustada.</div>` : ""; })(), { src: "" });
     // inflación implícita vs REM (promedio de las medianas mensuales disponibles hasta el vencimiento)
     const remM = rem.ipc_mensual || [];
     const remHasta = (vto) => { const v = remM.filter((r) => r.mes <= vto.slice(0, 7)); return v.length ? v.reduce((a, r) => a + r.mediana, 0) / v.length : null; };
