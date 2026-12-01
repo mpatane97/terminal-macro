@@ -188,6 +188,23 @@ def merval_byma(dias=400):
     return serie
 
 
+def historia_d912(simbolo, dias=380):
+    """[(fecha, cierre, volumen)] desde el histórico de data912 (respaldo de BYMA). Las letras pueden estar como
+    bonos o como notas: se prueban las dos listas."""
+    corte = (datetime.now(AR) - timedelta(days=dias)).date().isoformat()
+    for tipo in ("bonds", "notes"):
+        try:
+            rows = http_get(f"https://data912.com/historical/{tipo}/{simbolo}", timeout=20, retries=0)
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(rows, list):
+            out = sorted((str(r.get("date", ""))[:10], float(num(r.get("c"))), num(r.get("v"))) for r in rows
+                         if num(r.get("c")) and str(r.get("date", ""))[:10] >= corte)
+            if len(out) >= 5:
+                return out
+    return []
+
+
 def _valor_al(serie, iso):
     """Último valor de una serie [(fecha, valor)] ordenada con fecha <= iso."""
     i = bisect.bisect_right([d for d, _ in serie], iso)
@@ -285,6 +302,11 @@ def armar(papeles, cer, a3500, cierres_respaldo, carpeta):
             exactos = cierres_respaldo.get(p["simbolo"]) or {}
             if exactos:  # bonos en dólares: donde hay cierre guardado de data912 (sin ajustar), se usa ese
                 filas = [(d, exactos.get(d) or c, v) for d, c, v in filas]
+        if not filas:   # BYMA no respondió: historia de data912 (precios sin ajustar por pagos, no hace falta desajustar)
+            filas = historia_d912(p["simbolo"])
+            if filas:
+                fuente = "data912 (serie histórica)"
+                errores.pop(t, None)
         if not filas and cierres_respaldo.get(p["simbolo"]):
             filas = [(d, v, None) for d, v in sorted(cierres_respaldo[p["simbolo"]].items())]
             fuente = "data912 (cierres guardados)"

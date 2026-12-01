@@ -28,6 +28,48 @@ STOOQ = {"^GSPC": "^spx", "^NDX": "^ndx", "^DJI": "^dji", "ES=F": "es.f", "NQ=F"
          "ZS=F": "zs.f", "ZW=F": "zw.f", "ZC=F": "zc.f", "BTC-USD": "btcusd"}
 
 
+# Respaldo de Yahoo. Stooq dejó de servir (pide una verificación anti-robots). FRED tiene la historia diaria de
+# índices, monedas, petróleo y bitcoin (con un día de demora); Finnhub, el precio del momento de acciones y ETFs.
+FRED_DE_YAHOO = {"^GSPC": "SP500", "^NDX": "NASDAQ100", "^DJI": "DJIA", "^VIX": "VIXCLS", "^N225": "NIKKEI225",
+                 "BZ=F": "DCOILBRENTEU", "CL=F": "DCOILWTICO", "EURUSD=X": "DEXUSEU", "JPY=X": "DEXJPUS",
+                 "GBPUSD=X": "DEXUSUK", "CNY=X": "DEXCHUS", "BRL=X": "DEXBZUS", "BTC-USD": "CBBTCUSD"}
+
+
+def _respaldo_yahoo(yahoo, vieja=None):
+    """(serie, fuente) para un símbolo que Yahoo no dio o dio viejo. vieja: la serie de Yahoo sin actualizar, si hay."""
+    import os
+    sid = FRED_DE_YAHOO.get(yahoo)
+    if sid and os.environ.get("FRED_API_KEY"):
+        try:
+            desde = (today_ar() - timedelta(days=400)).isoformat()
+            js = http_get("https://api.stlouisfed.org/fred/series/observations", timeout=20, retries=1,
+                          params={"series_id": sid, "api_key": os.environ["FRED_API_KEY"], "file_type": "json", "observation_start": desde})
+            serie = [(o["date"], num(o["value"])) for o in js.get("observations", []) if num(o.get("value")) is not None]
+            if len(serie) > 20:
+                return serie, "FRED"
+        except Exception as e:  # noqa: BLE001
+            log.warning("FRED %s (%s): %s", sid, yahoo, e)
+    if re.fullmatch(r"[A-Z][A-Z.\-]{0,6}", yahoo) and os.environ.get("FINNHUB_API_KEY"):   # acción o ETF de EE.UU.
+        try:
+            q = http_get("https://finnhub.io/api/v1/quote", timeout=15, retries=1,
+                         params={"symbol": yahoo, "token": os.environ["FINNHUB_API_KEY"]})
+            c, pc, t = num(q.get("c")), num(q.get("pc")), q.get("t")
+            if c and t:
+                hoy = datetime.fromtimestamp(t, AR_TZ).date().isoformat()
+                base = [x for x in (vieja or []) if x[0] < hoy]
+                if not base and pc:   # sin historia: al menos el cierre anterior, para la variación del día
+                    base = [(feriados_anterior(hoy), pc)]
+                return base + [(hoy, c)], "Finnhub"
+        except Exception as e:  # noqa: BLE001
+            log.warning("Finnhub %s: %s", yahoo, e)
+    return [], None
+
+
+def feriados_anterior(iso):
+    import feriados
+    return feriados.sumar_habiles(date.fromisoformat(iso), -1, mercado="us").isoformat()
+
+
 def _stooq(yahoo):
     """Serie diaria de 13 meses desde Stooq, o [] si no hay equivalente o no responde."""
     sym = STOOQ.get(yahoo)
@@ -114,12 +156,12 @@ def markets():
         respaldo[t] = series_por.pop(t)
     faltan = [t for t in tickers if t not in series_por and t != "^MERV"]   # Stooq solo tiene el S&P Merval viejo
     de_stooq = []
-    if faltan:
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            for t, serie in zip(faltan, ex.map(_stooq, faltan)):
+    if faltan:   # respaldo de Yahoo: FRED (índices, monedas, petróleo, bitcoin) o Finnhub (acciones y ETFs de EE.UU.)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for t, (serie, fuente_r) in zip(faltan, ex.map(lambda x: _respaldo_yahoo(x, respaldo.get(x)), faltan)):
                 if serie and (t not in respaldo or serie[-1][0] > respaldo[t][-1][0]):
                     series_por[t] = serie
-                    de_stooq.append(t)
+                    de_stooq.append(fuente_r)
     for t, sr in respaldo.items():   # sin nada más nuevo: queda la serie vieja (la página avisa por la fecha)
         series_por.setdefault(t, sr)
     out = {}
@@ -148,8 +190,9 @@ def markets():
         log.warning("sin datos: %s", missing)
     fuente = "Yahoo Finance (yfinance), demora ~15 min"
     if de_stooq:
-        fuente += f" · respaldo Stooq para {len(de_stooq)} símbolo(s)"
-        log.warning("Stooq usado para: %s", de_stooq)
+        cuenta = {f: de_stooq.count(f) for f in sorted(set(de_stooq))}
+        fuente += " · respaldo " + ", ".join(f"{f} para {n}" for f, n in cuenta.items())
+        log.warning("respaldo de Yahoo: %s", cuenta)
     if de_merval:
         fuente += f" · MSCI Merval: {de_merval} (hasta el 16/10/26, S&P Merval en la base del índice nuevo)"
     return out, fuente
