@@ -87,7 +87,7 @@ GitHub puede demorar las corridas programadas entre 5 y 30 minutos. Si el reposi
 
 | Dato | Fuente principal | Respaldo automático | Alternativa posible (no implementada) |
 | --- | --- | --- | --- |
-| Índices, futuros, monedas, commodities, cripto, sectores, ETFs, ADRs, empresas | Yahoo Finance (yfinance) | Stooq, símbolo por símbolo (no cubre Russell 2000, VIX, Merval ni Aramco) | Alpha Vantage (con clave) |
+| Índices, futuros, monedas, commodities, cripto, sectores, ETFs, ADRs, empresas | Yahoo Finance (yfinance) | FRED (S&P 500, Nasdaq 100, Dow, VIX, Nikkei, Brent, WTI, monedas, bitcoin) y Finnhub (acciones y ETFs de EE.UU., precio del momento); Stooq dejó de servir (verificación anti-robots) | Alpha Vantage (con clave) |
 | Capitalización de empresas | Yahoo Finance (sale de la ficha de cada empresa) | — | Financial Modeling Prep (con clave) |
 | Dólares (mayorista, MEP, CCL, blue, cripto) | dolarapi.com | argentinadatos.com (último dato de cada casa) | Ámbito |
 | Bonos, letras, acciones y CEDEARs argentinos | data912.com | BYMA open data (paneles públicos; sin MEP/CCL implícito de CEDEARs) | — |
@@ -110,7 +110,8 @@ GitHub puede demorar las corridas programadas entre 5 y 30 minutos. Si el reposi
 | Licitaciones del Tesoro | PDF del cronograma de Finanzas | — | anuncios "Llamado a licitación" |
 | Resultado de licitaciones | Noticias de la Secretaría de Finanzas (tablas del resultado) | — | comunicado del Ministerio de Economía |
 | Ficha de empresas (valuación, negocio, balances, analistas, noticias, historia) | Yahoo Finance (yfinance) | Finnhub (datos), Stooq (precios) | Financial Modeling Prep (con clave) |
-| Ficha de acciones argentinas | BYMA (historia), argentinadatos (CCL), Yahoo (Merval, ADR y estados contables) | cierres de data912; Stooq para ADRs | — |
+| Ficha de acciones argentinas | BYMA (historia), argentinadatos (CCL), Yahoo (ADR y estados contables), Rava (MSCI Merval) | cierres de data912 | — |
+| Ficha de bonos y letras (historia) | BYMA (serie histórica) | histórico de data912; cierres guardados | — |
 | Historia de bonos y letras (ficha) | BYMA open data (serie histórica 24hs) | bonos en dólares: cierres guardados de data912 | — |
 | Bonos TAMAR (TIR) | BCRA (TAMAR bancos privados) + fechas de la ficha de BYMA + margen de licitación (`tamar_margenes` en config) | — | — |
 | Panel general (más operadas) | data912 (monto operado) | — | BYMA paneles |
