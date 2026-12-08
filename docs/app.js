@@ -772,6 +772,20 @@
   const bRow = (r) => fila(r, [tk(r), fmt(r.usd, 2), chg(r.d), pct(r.tir, 1), dTasa(r.tir, (atras()[r.ticker] || {}).m), vcCell(r._vc), fmt(r.dur_mod, 2), fmt(r.vol, 1), pct(r.paridad, 1), fmt(r.vt, 2),
     r.dias_prox != null ? `${r.dias_prox} d<span class="sub">${fmt(r.monto_prox, 2)}</span>` : "—", r.dias_vto ?? "—"]);
 
+  // Obligaciones negociables más operadas (la lista se arma cada día con el monto promedio de 20 ruedas)
+  function tablaOns(arm, m) {
+    const ons = arm.ons || []; if (!ons.length) return "";
+    const mep = byId((blk(P, "dolares") || {}).cotizaciones || [], "bolsa").venta;
+    const hoy = (r) => (mep ? (r.monto_usd_dc || 0) + (r.monto_ars_o || 0) / mep : null);
+    const rel = (r) => { const h = hoy(r); if (h == null || !r.monto_prom) return `<span class="na">—</span>`; const x = h / r.monto_prom;
+      return `<span class="${x >= 2 ? "volalto" : x < 0.5 ? "na" : ""}" title="Monto de hoy ÷ promedio de las 20 ruedas anteriores (US$ ${fmt(r.monto_prom / 1e6, 2)} M)">${fmt(x, 1)}×</span>`; };
+    const usd = (v) => (v == null ? "—" : `US$ ${fmt(v / 1e6, v < 1e5 ? 2 : 1)} M`);
+    return panel("Obligaciones negociables · más operadas", table(["Ticker", "Emisor", "Precio", "Día", "Sem", "Mes", "Monto hoy", "Vol. rel."],
+      ons.map((r) => fila(r, [tk({ ...r, ticker: r.especie }), r.nombre ? `<span class="na nom" title="${esc(r.nombre)}">${esc(nombreCorto(r.nombre))}</span>` : `<span class="na">—</span>`,
+        r.precio != null ? `${r.usd ? "US$ " : "$ "}${fmt(r.precio, 2)}` : "—", chg(r.d), chg(r.w), chg(r.m), usd(hoy(r)), rel(r)])), [1])
+      + `<div class="note">Las ${ons.length} obligaciones negociables con más monto operado (promedio de las últimas 20 ruedas, sumando la especie en pesos, la de dólar MEP y la de cable). Precio por 100 VN de la especie en dólares MEP. La lista se actualiza sola cada día.</div>`, { meta: m, src: m.source ? `${esc(m.source.split(";")[0])} · ${hhmm(m.updated)}` : "" });
+  }
+
   function viewArUSD() {
     const arm = blk(P, "ar_market") || {}, sob = arm.soberanos || [], bop = arm.bopreal || [];
     const byMd = (a) => [...a].sort((x, y) => (x.dur_mod ?? 99) - (y.dur_mod ?? 99));
@@ -799,7 +813,8 @@
         return [`${anios(x)} → ${anios(y)}`, n ? pct(n.fw, 1) : "—", a ? pct(a.fw, 1) : "—"]; }), [0])
       + `<div class="note">TIR anual que descuenta el mercado para cada tramo, calculada sobre la curva ajustada (la línea del gráfico), no bono contra bono, que salta mucho. Si las forwards largas son más bajas que la TIR corta, el mercado espera que el riesgo de crédito baje con el tiempo; si son más altas, que siga alto o empeore.</div>`, { src: "" }) : "";
     return `${rueda()}<div class="cols-split"><div class="view">${tablas}${panel("Ley local vs ley Nueva York", leyHtml, { meta: meta(D, "fichas_bonos") })}</div><div class="sticky">${grafico}${fwUsd}</div></div>
-      ${panel("BOPREAL", table(BH, bop.map(bRow)) + `<div class="note">Serie 1 (A a D): vencimiento 31/10/27. Serie 2028 (A8, B8): sin flujos cargados, se muestra solo el precio.</div>`, { meta: m })}`;
+      ${panel("BOPREAL", table(BH, bop.map(bRow)) + `<div class="note">Serie 1 (A a D): vencimiento 31/10/27. Serie 2028 (A8, B8): sin flujos cargados, se muestra solo el precio.</div>`, { meta: m })}
+      ${tablaOns(arm, m)}`;
   }
 
   function viewArPesos() {
@@ -1433,6 +1448,7 @@
     const add = (tk, nombre, tipo, abrir) => { const k = tipo + ":" + tk; if (!tk || visto.has(k)) return; visto.add(k); out.push({ tk, nombre: nombre || "", tipo, abrir }); };
     for (const r of arm.soberanos || []) add(r.ticker, `Bono en dólares · Ley ${r.ley === "NY" ? "NY" : "local"}`, "Bono USD", () => abrirFlujos(r.ticker));
     for (const r of arm.bopreal || []) add(r.ticker, "BOPREAL", "Bono USD", () => abrirFlujos(r.ticker));
+    for (const r of arm.ons || []) add(r.especie, r.nombre ? `ON de ${r.nombre}` : "Obligación negociable", "ON", () => { current = "ar_usd"; render(); setTimeout(() => { const el = [...document.querySelectorAll("section.panel h2")].find((h) => h.textContent.includes("Obligaciones")); if (el) el.scrollIntoView({ behavior: "smooth" }); }, 50); });
     for (const r of [...(arm.pesos_fija || []), ...(arm.cer_tamar || []), ...(arm.dolar_linked || [])]) add(r.ticker, `${r.tipo}${r.vto ? " · vto " + dmy(r.vto) : ""}`, "Pesos", () => abrirFlujos(r.ticker));
     for (const r of [...(arm.panel_lider || []), ...(arm.acciones || []), ...(arm.panel_general || [])]) add(r.ticker, nom[r.ticker] || r.nombre, "Acción AR", () => abrirAccion(r.ticker));
     for (const [adr, loc] of Object.entries(arm.adr_local || {})) add(adr, `ADR de ${nom[loc] || loc} (abre ${loc})`, "ADR", () => abrirAccion(loc));
