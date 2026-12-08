@@ -35,20 +35,52 @@ FRED_DE_YAHOO = {"^GSPC": "SP500", "^NDX": "NASDAQ100", "^DJI": "DJIA", "^VIX": 
                  "GBPUSD=X": "DEXUSUK", "CNY=X": "DEXCHUS", "BRL=X": "DEXBZUS", "BTC-USD": "CBBTCUSD"}
 
 
+_D912_USA = {}
+_D912_LOCK = __import__("threading").Lock()
+
+
+def _d912_usa():
+    """{símbolo: fila} de ADRs y acciones de EE.UU. en data912, pedido una vez por corrida."""
+    with _D912_LOCK:
+        if "filas" not in _D912_USA:
+            filas = {}
+            for path in ("/live/usa_adrs", "/live/usa_stocks"):
+                try:
+                    filas.update({r["symbol"]: r for r in http_get(f"{D912}{path}", timeout=20, retries=0) if r.get("symbol")})
+                except Exception as e:  # noqa: BLE001
+                    log.warning("data912 %s: %s", path, e)
+            _D912_USA["filas"] = filas
+        return _D912_USA["filas"]
+
+
 def _respaldo_yahoo(yahoo, vieja=None):
-    """(serie, fuente) para un símbolo que Yahoo no dio o dio viejo. vieja: la serie de Yahoo sin actualizar, si hay."""
+    """(serie, fuente) para un símbolo que Yahoo no dio o dio viejo. vieja: la serie de Yahoo sin actualizar, si hay.
+    Orden: FRED (historia de índices, monedas, petróleo, bitcoin), data912 y Finnhub (precio del momento de acciones y
+    ETFs de EE.UU.); bitcoin suma el precio del momento de CoinGecko a la historia de FRED."""
     import os
-    sid = FRED_DE_YAHOO.get(yahoo)
-    if sid and os.environ.get("FRED_API_KEY"):
+    hoy = today_ar().isoformat()
+    def con_hoy(base, c, pc, fecha=hoy):
+        base = [x for x in (base or []) if x[0] < fecha]
+        if not base and pc:   # sin historia: al menos el cierre anterior, para la variación del día
+            base = [(feriados_anterior(fecha), pc)]
+        return base + [(fecha, c)]
+    if yahoo == "BTC-USD":
         try:
-            desde = (today_ar() - timedelta(days=400)).isoformat()
-            js = http_get("https://api.stlouisfed.org/fred/series/observations", timeout=20, retries=1,
-                          params={"series_id": sid, "api_key": os.environ["FRED_API_KEY"], "file_type": "json", "observation_start": desde})
-            serie = [(o["date"], num(o["value"])) for o in js.get("observations", []) if num(o.get("value")) is not None]
-            if len(serie) > 20:
-                return serie, "FRED"
+            js = http_get("https://api.coingecko.com/api/v3/simple/price", timeout=15, retries=1,
+                          params={"ids": "bitcoin", "vs_currencies": "usd", "include_24hr_change": "true"})
+            c, ch = num(js["bitcoin"]["usd"]), num(js["bitcoin"].get("usd_24h_change"))
+            if c:
+                base, _ = _respaldo_fred(yahoo)
+                return con_hoy(base or vieja, c, c / (1 + ch / 100) if ch is not None else None), "CoinGecko"
         except Exception as e:  # noqa: BLE001
-            log.warning("FRED %s (%s): %s", sid, yahoo, e)
+            log.warning("CoinGecko: %s", e)
+    serie, f = _respaldo_fred(yahoo)
+    if serie:
+        return serie, f
+    usa = _d912_usa() if re.fullmatch(r"[A-Z][A-Z.\-]{0,6}", yahoo) else {}
+    if yahoo in usa and num(usa[yahoo].get("c")):
+        c, pct_ = num(usa[yahoo]["c"]), num(usa[yahoo].get("pct_change"))
+        return con_hoy(vieja, c, c / (1 + pct_ / 100) if pct_ is not None else None), "data912"
     if re.fullmatch(r"[A-Z][A-Z.\-]{0,6}", yahoo) and os.environ.get("FINNHUB_API_KEY"):   # acción o ETF de EE.UU.
         try:
             q = http_get("https://finnhub.io/api/v1/quote", timeout=15, retries=1,
@@ -62,6 +94,22 @@ def _respaldo_yahoo(yahoo, vieja=None):
                 return base + [(hoy, c)], "Finnhub"
         except Exception as e:  # noqa: BLE001
             log.warning("Finnhub %s: %s", yahoo, e)
+    return [], None
+
+
+def _respaldo_fred(yahoo):
+    import os
+    sid = FRED_DE_YAHOO.get(yahoo)
+    if sid and os.environ.get("FRED_API_KEY"):
+        try:
+            desde = (today_ar() - timedelta(days=400)).isoformat()
+            js = http_get("https://api.stlouisfed.org/fred/series/observations", timeout=20, retries=1,
+                          params={"series_id": sid, "api_key": os.environ["FRED_API_KEY"], "file_type": "json", "observation_start": desde})
+            serie = [(o["date"], num(o["value"])) for o in js.get("observations", []) if num(o.get("value")) is not None]
+            if len(serie) > 20:
+                return serie, "FRED"
+        except Exception as e:  # noqa: BLE001
+            log.warning("FRED %s (%s): %s", sid, yahoo, e)
     return [], None
 
 
@@ -868,7 +916,9 @@ def _news(feeds, claves, n=15):
         try:
             d = feedparser.parse(f["url"], agent="Mozilla/5.0")
             for e in d.entries[:30]:
-                titulo = (e.get("title") or "").strip()
+                titulo, fuente = (e.get("title") or "").strip(), f["fuente"]
+                if "news.google.com" in f["url"] and " - " in titulo:   # Google Noticias: "Título - Medio"
+                    titulo, fuente = titulo.rsplit(" - ", 1)
                 if not titulo or titulo in seen:
                     continue
                 if f.get("filtrar", True) and not any(k in _norm(titulo) for k in claves):
@@ -876,7 +926,7 @@ def _news(feeds, claves, n=15):
                 seen.add(titulo)
                 t = e.get("published_parsed") or e.get("updated_parsed")
                 ts = datetime.fromtimestamp(calendar.timegm(t), tz=timezone.utc).astimezone(AR_TZ).isoformat() if t else None
-                items.append({"titulo": titulo, "url": e.get("link"), "fuente": f["fuente"], "hora": ts})
+                items.append({"titulo": titulo, "url": e.get("link"), "fuente": fuente, "hora": ts})
         except Exception as ex:  # noqa: BLE001
             log.warning("RSS %s: %s", f["fuente"], ex)
     items.sort(key=lambda i: i["hora"] or "", reverse=True)

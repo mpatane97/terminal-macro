@@ -1287,15 +1287,14 @@ def ons():
         raise RuntimeError("sin dólar MEP para pasar los montos a una misma moneda")
     hoy = today_ar()
     montos = read_json(HIST / "montos_ons.json", {}) or {}
-    if feriados.es_habil(hoy):
-        dia = {}
-        for r in filas:
-            t, c, v = r.get("symbol") or "", num(r.get("c")) or 0, num(r.get("v")) or 0
-            if not t or not c or not v:
-                continue
-            m = v * c / 100 * (mep if t.endswith(("D", "C")) and _base_on(t, simbolos) != t else 1)   # precio por 100 VN
-            b = _base_on(t, simbolos)
-            dia[b] = dia.get(b, 0) + m
+    dia = {}
+    for r in filas:
+        t, c, v = r.get("symbol") or "", num(r.get("c")) or 0, num(r.get("v")) or 0
+        if not t or not c or not v:
+            continue
+        b = _base_on(t, simbolos)
+        dia[b] = dia.get(b, 0) + v * c / 100 * (mep if t.endswith(("D", "C")) and b != t else 1)   # precio por 100 VN
+    if feriados.es_habil(hoy):   # se guarda solo el monto de días hábiles
         for b, m in dia.items():
             montos.setdefault(b, {})[hoy.isoformat()] = m
     corte = (hoy - timedelta(days=45)).isoformat()
@@ -1307,6 +1306,8 @@ def ons():
         v = [x for d, x in sorted(s_.items()) if d < hoy.isoformat()][-20:] or list(s_.values())[-1:]
         return sum(v) / len(v) if v else 0
     prom = {b: promedio(s_) for b, s_ in montos.items()}
+    if not prom:   # todavía sin historia (primera corrida o feriado): el monto que muestra data912 ahora
+        prom = dict(dia)
     sel = [b for b, v in sorted(prom.items(), key=lambda x: -x[1])[:n_sel] if v > 0]
     # especie que se muestra: la de dólar MEP (D) si existe; si no, la que haya
     especie = {b: next((b + x for x in ("D", "C", "O") if b + x in simbolos), b) for b in sel}
