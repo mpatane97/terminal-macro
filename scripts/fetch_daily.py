@@ -1340,7 +1340,7 @@ def ons():
     write_json(HIST / "nombres_ons.json", nombres)
     nombres.update(CFG["argentina"].get("nombres_ons", {}))
     out = {"tickers": sel, "especie": especie, "nombres": {b: nombres.get(b) or None for b in sel},
-           "monto_prom": {b: prom[b] / mep for b in sel}, "ruedas": max((len(montos[b]) for b in sel), default=0)}
+           "monto_prom": {b: prom[b] / mep for b in sel}, "ruedas": max((len(montos.get(b, {})) for b in sel), default=0)}
     write_json(HIST / "ons.json", out)
     return out, "data912 (monto operado), BYMA (emisor)"
 
