@@ -311,3 +311,24 @@ tbody td { font-size: 13.5px; }
 /* fuente del panel en una sola línea (el texto completo al pasar el mouse) */
 .panel h2 > span:first-child { flex: none; }
 .panel h2 .src { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Colores de Boca: azul de fondo, oro en todo lo que no es un dato ----------
+   Los valores siguen en blanco y las variaciones en verde/rojo; en los gráficos, oro y blanco (nada azul sobre azul). */
+:root { --bg: #0a1428; --panel: #0f1d36; --line: #1d2f52; --fg: #eef2f9; --muted: #93a3bf; --accent: #f5c518; --warn: #fb923c; --neu-bar: #3b4a66; }
+header.top { border-bottom: 3px solid var(--accent); }
+.brand { color: #fff; }
+nav.tabs button:hover { color: var(--accent); }
+nav.tabs button[aria-selected="true"] { color: var(--accent); box-shadow: 0 2px 0 var(--accent); }
+.panel h2 > span:first-child, .ctx-tit, .panel h3, .kgrupo h3 { color: var(--accent); }
+.panel.lead, .ctx-card, .kpi-big { border-top: 2px solid var(--accent); }
+.ind-card { background: #0c1830; }
+.ind-card.clic:hover { border-color: var(--accent); }
+.chart .s1 { stroke: var(--accent); fill: var(--accent); } .legend span.s1 i { background: var(--accent); }
+.chart .s2 { stroke: #f1f5fb; fill: #f1f5fb; } .legend span.s2 i { background: #f1f5fb; }
+.legend span.ghost i { background: var(--muted); }
+.buscar input:focus { border-color: var(--accent); }
+.news a:hover { color: var(--accent); }
+.lectura li::marker { color: var(--accent); }
+.ficha-caja { border-top: 3px solid var(--accent); }
+.ficha-caja h2 { color: var(--accent); }
+footer { border-top: 1px solid var(--line); padding-top: 10px; }

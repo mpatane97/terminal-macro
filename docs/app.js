@@ -96,7 +96,7 @@
     });
     const pon = etiquetador(W - 2);
     g += etiquetas.sort((a, b) => a[0] - b[0]).map(([x, y, t]) => pon(x, y, t)).join("");
-    const leg = series.filter((s) => s.name).length > 1 ? `<div class="legend">${series.filter((s) => s.name).map((s) => `<span><i class="${s.cls}" style="background:currentColor"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
+    const leg = series.filter((s) => s.name).length > 1 ? `<div class="legend">${series.filter((s) => s.name).map((s) => `<span class="${s.cls}"><i></i>${esc(s.name)}</span>`).join("")}</div>` : "";
     return `${leg}<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "curva")}">${g}</svg></div>`;
   }
   function niceTicks(a, b, n) {
