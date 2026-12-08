@@ -1,17 +1,19 @@
-/* Layout: barra superior fija + pestañas; cada pestaña es una grilla de paneles con tablas densas.
-   Tema único oscuro (pedido del usuario): ámbar de terminal como acento, verde/rojo solo para variaciones. */
+/* Layout: barra superior fija + pestañas; cada pestaña es una grilla de paneles.
+   Tema oscuro "ejecutivo": gris grafito, acento verde agua, letra Inter con números tabulares;
+   verde/rojo solo para variaciones. Notas cortas y tarjetas en vez de tablas donde se puede. */
 :root {
-  --bg: #0a0d11;
-  --panel: #10151b;
-  --line: #1d2530;
-  --fg: #d5dbe3;
-  --muted: #7b8796;
-  --accent: #f0a83a;
-  --up: #3dbb7c;
-  --down: #e5584f;
-  --warn: #d9b44a;
-  --font-ui: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
-  --font-num: "JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --bg: #0f1216;
+  --panel: #161a20;
+  --line: #232a33;
+  --fg: #e9ecf1;
+  --muted: #8a93a0;
+  --accent: #2dd4bf;
+  --up: #34d399;
+  --down: #f87171;
+  --warn: #fbbf24;
+  --neu-bar: #4b5563;
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-num: "Inter", system-ui, sans-serif;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -237,3 +239,75 @@ ul.mv li > span:last-child { white-space: nowrap; }
 .volalto { color: var(--warn); font-weight: 600; }
 .nom { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .strip .spark { vertical-align: middle; margin-left: 4px; }
+
+/* ---------- Tema ejecutivo (estilo D) ---------- */
+body { font-size: 14px; font-variant-numeric: tabular-nums; padding-inline: 28px; }
+header.top { padding-block: 12px; gap: 10px 28px; }
+.brand { font: 700 15px var(--font-ui); letter-spacing: .02em; color: var(--fg); }
+.brand::first-letter { color: var(--fg); }
+nav.tabs { gap: 18px; }
+nav.tabs button { text-transform: none; letter-spacing: 0; font: 500 13.5px var(--font-ui); padding: 4px 0; border: 0; border-radius: 0; color: var(--muted); }
+nav.tabs button:hover { color: var(--fg); border: 0; }
+nav.tabs button[aria-selected="true"] { color: var(--fg); background: none; box-shadow: 0 2px 0 var(--accent); }
+main { padding-top: 20px; }
+.view, .cols-2, .cols-3, .cols-split { gap: 18px; }
+section.panel { border-radius: 14px; }
+.panel.lead { border-color: var(--line); }
+.panel h2 { font: 600 15px var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--fg); border-bottom: 0; padding: 14px 16px 6px; }
+.panel h3 { font: 600 12px var(--font-ui); letter-spacing: .02em; text-transform: none; color: var(--muted); padding: 10px 16px 2px; }
+th, td { padding: 5px 11px; }
+th:first-child, td:first-child { padding-left: 16px; }
+tbody td { font-size: 13px; }
+thead th { text-transform: none; letter-spacing: 0; font-size: 12px; }
+tbody td { font-size: 13.5px; }
+.note { padding: 4px 16px 10px; }
+.strip { border-radius: 12px; font-family: var(--font-ui); }
+.strip b { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.kpi { border-radius: 10px; }
+.kpi .n { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.kpi b { font: 600 16px var(--font-ui); }
+.ficha-caja { border-color: var(--line); border-radius: 14px; }
+.ficha-caja h2 { font: 700 18px var(--font-ui); color: var(--fg); }
+.ficha-caja h3 { text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+.buscar input { border-radius: 8px; font-family: var(--font-ui); }
+.alerta { border-radius: 6px; }
+.chip { letter-spacing: 0; }
+.chart .s1 { stroke: var(--accent); fill: var(--accent); }
+/* paneles lado a lado con el mismo alto */
+.cols-2 > section.panel, .cols-2 > .view > section.panel:only-child { height: 100%; }
+.cols-2 { align-items: stretch; }
+/* Resumen: contexto + seis números clave */
+.hero { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; }
+@media (max-width: 1000px) { .hero { grid-template-columns: minmax(0, 1fr); } }
+.ctx-card { padding: 18px 20px; }
+.ctx-tit { font: 600 12px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.ctx-big { font: 700 30px var(--font-ui); margin: 6px 0 12px; }
+.ctx-bar { display: flex; height: 8px; border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
+.ctx-bar i { display: block; }
+.ctx-leg { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+.ctx-leg b { color: var(--fg); }
+.ctx-card p { font-size: 13px; color: #c7ced8; margin: 14px 0 0; line-height: 1.5; }
+.kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 700px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi-big { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.kpi-big .n { font-size: 12px; color: var(--muted); }
+.kpi-big b { font: 700 26px var(--font-ui); }
+.kpi-big > span:last-child { font-size: 13px; }
+/* tablero de riesgo en tarjetas */
+.ind-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 6px 16px 6px; }
+@media (max-width: 1100px) { .ind-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ind-card { background: color-mix(in srgb, var(--panel) 60%, var(--bg)); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 2px; }
+.ind-card.clic { cursor: pointer; } .ind-card.clic:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.ind-n { font-size: 12.5px; color: #c7ced8; } .ind-n .sub { color: var(--muted); font-size: 11px; margin-left: 6px; }
+.ind-v { font: 700 20px var(--font-ui); }
+.ind-pie { display: flex; justify-content: space-between; align-items: end; gap: 8px; font-size: 12px; }
+.ind-p { display: block; font-size: 11px; margin-top: 1px; }
+.ind-card svg.spark { width: 90px; height: 22px; }
+.brand-acc { color: var(--accent); }
+/* tablas anchas al lado de un gráfico: un poco más compactas para que entren todas las columnas */
+.cols-split th, .cols-split td { padding: 5px 7px; }
+.cols-split tbody td { font-size: 12.5px; }
+.cols-split th:first-child, .cols-split td:first-child { padding-left: 14px; }
+/* fuente del panel en una sola línea (el texto completo al pasar el mouse) */
+.panel h2 > span:first-child { flex: none; }
+.panel h2 .src { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

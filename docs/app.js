@@ -20,7 +20,8 @@
     const m = opts.meta || {};
     const stale = m.stale ? `<span class="stale-dot" title="Dato viejo: ${esc(m.error || "la fuente no respondió")}"></span>` : "";
     const src = opts.src ?? (m.source ? `${esc(m.source)} · ${hhmm(m.updated)}` : "");
-    return `<section class="panel ${opts.lead ? "lead" : ""}"><h2><span>${esc(title)}${stale}</span><span class="src">${src}</span></h2><div class="body">${inner}</div></section>`;
+    const tip = String(src).replace(/<[^>]*>/g, "");
+    return `<section class="panel ${opts.lead ? "lead" : ""}"><h2><span>${esc(title)}${stale}</span><span class="src" title="${tip}">${src}</span></h2><div class="body">${inner}</div></section>`;
   }
   // papeles que no operaron en la rueda: ticker con etiqueta "s/op" y fila atenuada
   const tk = (r) => `${esc(r.ticker)}${r.opero === false ? `<span class="sinop-tag" title="No operó en la rueda de hoy: el precio es el último conocido">s/op</span>` : ""}`;
@@ -481,8 +482,8 @@
       return chip((nivel === "Alto") === (dir === "malo") ? "rojo" : "verde", nivel);
     };
     const F = [];
-    let idActual = null;   // indicador de la fila que se está agregando (para abrir su interpretación al hacer clic)
-    const add = (nombre, valor, cambio, p, serie, dir, nota) => F.push(Object.assign([`${nombre}${nota ? `<span class="sub">${nota}</span>` : ""}`, `<b>${valor}</b>`, cambio, p != null ? fmt(p, 0) : "—", spark(serie, dir === "malo"), estado(p, dir)], idActual ? { ind: idActual, cls: "clic" } : {}));
+    let idActual = null;   // indicador que se está agregando (para abrir su interpretación al hacer clic)
+    const add = (nombre, valor, cambio, p, serie, dir, nota) => F.push({ id: idActual, nombre, nota, valor, cambio, p, serie, dir });
     const con = (id, f) => { idActual = id; f(); idActual = null; };
     const rc = rp.ctx || {};
     con("rp", () => add("Riesgo país", `${fmt(rp.last ?? rc.valor, 0)} pb`, chgInv(rc.d_mes, 0, " pb"), rc.pctl12, rc.serie, "malo"));
@@ -495,8 +496,8 @@
     const cp = ta.compras20 || {};
     con("compras", () => add("Compras del BCRA", cp.valor != null ? `US$ ${fmt(cp.valor, 0)} M` : "—", chg(cp.d_mes, 0, " M"), cp.pctl12, cp.serie, "bueno", "últimas 20 ruedas"));
     const rf = c.ref;
-    F.push(Object.assign([`Tasa real en pesos<span class="sub">${rf ? `${esc(rf.r.ticker)} vs. REM, mensual` : ""}</span>`, `<b>${rf && rf.real != null ? pct(rf.real, 2) : "—"}</b>`, `<span class="na">—</span>`, "—", "",
-      rf && rf.real != null ? (rf.real > 1 ? chip("verde", "Alta") : rf.real >= 0 ? chip("amarillo", "Positiva") : chip("rojo", "Negativa")) : `<span class="na">—</span>`], { ind: "tasa_real", cls: "clic" }));
+    F.push({ id: "tasa_real", nombre: "Tasa real en pesos", nota: rf ? `${esc(rf.r.ticker)} vs. REM, mensual` : "", valor: rf && rf.real != null ? pct(rf.real, 2) : "—",
+      cambio: rf && rf.real != null ? `<span class="${rf.real >= 0 ? "up" : "down"}">${rf.real >= 0 ? "le gana" : "le pierde"} a la inflación esperada</span>` : "", p: null, serie: null, dir: null });
     const t10 = ts.ctx_10y || {};
     con("ust10", () => add("Treasury 10 años", pct(t10.valor, 2), chgInv(t10.d_mes != null ? t10.d_mes * 100 : null, 0, " pb"), t10.pctl12, t10.serie, "malo"));
     const hy = cf.BAMLH0A0HYM2;
@@ -524,9 +525,20 @@
     if (hy && hy.pctl12 >= 80) alertas.push(`crédito global tenso (spread high yield en percentil ${fmt(hy.pctl12, 0)})`);
     if (t10.pctl12 >= 90) alertas.push(`Treasury a 10 años en máximos del año (${pct(t10.valor, 2)})`);
     if (by("VIX").last > 25) alertas.push(`VIX en zona de estrés (${fmt(by("VIX").last, 1)})`);
-    const lect = alertas.length ? `<div class="note"><b>A vigilar:</b> ${esc(alertas.join("; "))}.</div>` : `<div class="note">Ningún indicador en zona de alerta.</div>`;
-    return panel("Tablero de riesgo", balance + table(["Indicador", "Valor", "Cambio 1 mes", "Percentil 12 m", "6 meses", "Nivel"], F, [0]) + lect
-      + `<div class="note">Percentil: dónde está hoy dentro de los últimos 12 meses (0 = mínimo, 100 = máximo). Nivel: alto (percentil 80 o más), bajo (20 o menos) o medio; en rojo cuando es una mala señal (por ejemplo, riesgo país alto o reservas bajas) y en verde cuando es buena. Cambios en rojo: movimiento desfavorable. Balance: cuenta cuántos indicadores están en una zona favorable o desfavorable para activos argentinos; no pondera ni predice, resume. Tocá un indicador para ver qué es, cómo interpretarlo hoy y qué favorece o presiona.</div>`, { lead: true, src: "" });
+    // contexto: veredicto, barra de a favor / neutrales / en contra y lo que hay que vigilar
+    const tot = senal.length || 1, colT = { verde: "var(--up)", rojo: "var(--down)", amarillo: "var(--warn)" }[tono[0]];
+    const ctx = `<section class="panel ctx-card"><div class="ctx-tit">Contexto para activos argentinos</div>
+      <div class="ctx-big" style="color:${colT}">${tono[1].replace("Contexto ", "").replace(/^./, (x) => x.toUpperCase())}</div>
+      <div class="ctx-bar" title="${esc(`A favor: ${fav.join(", ") || "ninguno"}. En contra: ${des.join(", ") || "ninguno"}.`)}"><i style="width:${fav.length / tot * 100}%;background:var(--up)"></i><i style="width:${neu / tot * 100}%;background:var(--neu-bar)"></i><i style="width:${des.length / tot * 100}%;background:var(--down)"></i></div>
+      <div class="ctx-leg"><span><b>${fav.length}</b> a favor</span><span><b>${neu}</b> neutrales</span><span><b>${des.length}</b> en contra</span></div>
+      <p>${alertas.length ? `<b>A vigilar:</b> ${esc(alertas.join("; "))}.` : "Ningún indicador en zona de alerta."}</p></section>`;
+    // tarjetas: valor, cambio del mes, dónde está en su año y los últimos 6 meses
+    const tarjetas = `<div class="ind-grid">${F.map((x) => `<div class="ind-card${x.id ? " clic" : ""}"${x.id ? ` data-ind="${x.id}" title="Ver interpretación"` : ""}>
+        <div class="ind-n">${esc(x.nombre)}${x.nota ? `<span class="sub">${x.nota}</span>` : ""}</div>
+        <div class="ind-v">${x.valor}</div>
+        <div class="ind-pie"><span>${x.cambio || ""}${x.p != null || x.serie ? ` <span class="na">${x.serie ? "en el mes" : ""}</span>` : ""}${x.p != null ? `<span class="na ind-p" title="Dónde está hoy dentro de los últimos 12 meses (0 = mínimo, 100 = máximo)">percentil ${fmt(x.p, 0)}</span>` : ""}</span>${spark(x.serie, x.dir === "malo")}</div></div>`).join("")}</div>
+      <div class="note">Rojo: movimiento desfavorable para activos argentinos. Tocá una tarjeta para ver qué es, cómo leerlo hoy y qué favorece o presiona.</div>`;
+    return { ctx, tarjetas, balance };
   }
 
   function viewResumen() {
@@ -552,14 +564,22 @@
     const bon = (tk_) => { const r = sob.find((x) => x.ticker === tk_); return r ? card(tk_, `US$ ${fmt(r.usd, 2)}`, r.d, false, r.tir != null ? `<span class="na"> · TIR ${fmt(r.tir, 1)}%</span>` : "") : ""; };
     const tasa = (pl, n) => (t[pl] ? card(n, pct(t[pl].tasa, 2), t[pl].d_pb, "pb") : "");
     const grupo = (titulo, html) => `<div class="kgrupo"><h3>${titulo}</h3><div class="kpis">${html}</div></div>`;
-    const franja = `<section class="panel"><h2><span>Precios clave · variación del día</span><span class="src">${esc(meta(P, "markets").source || "")}</span></h2><div class="body franja">
+    const franja = `<section class="panel"><h2><span>Más precios · variación del día</span><span class="src">${esc(meta(P, "markets").source || "")}</span></h2><div class="body franja">
       ${grupo("Argentina", dolc("mayorista", "Mayorista") + dolc("bolsa", "MEP") + dolc("contadoconliqui", "CCL") + card("Riesgo país", `${fmt(rp.last, 0)} pb`, rp.d_pb, "pb") + mkc("MERVAL", "Merval") + bon("AL30") + bon("GD30"))}
       ${grupo("EE.UU.", mkc("SPX", "S&P 500") + mkc("NDX", "Nasdaq 100") + mkc("VIX", "VIX", true) + tasa("2y", "Treasury 2 años") + tasa("10y", "Treasury 10 años"))}
       ${grupo("Global", mkc("DXY", "DXY") + mkc("BRENT", "Brent") + mkc("ORO", "Oro") + mkc("SOJA", "Soja") + mkc("BTC", "Bitcoin"))}
       <div class="note">Fed: ${fed.rango ? `${fmt(fed.rango[0], 2)}–${fmt(fed.rango[1], 2)}%` : "—"} · próximo FOMC ${dmy((fed.proximo_fomc || [])[0])}${fo ? ` (recorte ${fmt(fo.cut, 0)}% · mantener ${fmt(fo.hold, 0)}% · suba ${fmt(fo.hike, 0)}%)` : ""} · CPI ${fmt(cpi.valor, 1)}% i.a. · desempleo ${fmt(un.valor, 1)}%.
       Argentina: IPC ${esc(ip.periodo || "")} ${fmt(ip.mensual, 1)}% m/m (${fmt(ip.interanual, 1)}% i.a.) · REM 12 meses ${fmt(bc.rem_12m?.valor, 1)}% · TAMAR ${fmt(bc.tamar?.valor, 2)}%. Tasas: en rojo cuando suben (el precio de los bonos cae).</div></div></section>`;
 
-    return `${tableroRiesgo()}${franja}
+    // seis números clave arriba, al lado del contexto
+    const big = (n, v, d, suf, inv) => `<div class="kpi-big"><span class="n">${esc(n)}</span><b>${v}</b><span>${d == null ? "" : (inv ? chgInv : chg)(d, suf === " pb" ? 0 : 2, suf || "%")} <span class="na">hoy</span></span></div>`;
+    const mvR = all.find((x) => x.id === "MERVAL") || {}, spR = all.find((x) => x.id === "SPX") || {}, vxR = all.find((x) => x.id === "VIX") || {};
+    const tb = tableroRiesgo();
+    const hero = `<div class="hero">${tb.ctx}<div class="kpi-grid">
+      ${big("Riesgo país", `${fmt(rp.last, 0)} pb`, rp.d_pb, " pb", true)}${big("CCL", fmt(byId(cot, "contadoconliqui").venta, 2), byId(cot, "contadoconliqui").d)}
+      ${big("MSCI Merval", fmt(mvR.last, 0), mvR.d)}${big("S&P 500", fmt(spR.last, 0), spR.d)}
+      ${big("Treasury 10 años", pct(t["10y"]?.tasa, 2), t["10y"]?.d_pb, " pb", true)}${big("VIX", fmt(vxR.last, 2), vxR.d, "%", true)}</div></div>`;
+    return `${hero}<section class="panel lead"><h2><span>Tablero de riesgo</span></h2><div class="body">${tb.tarjetas}</div></section>${franja}
       ${movers()}<div class="cols-2">${panel("Próximos eventos", eventsList(upcoming().slice(0, 5)), { src: "" })}${panel("Titulares", newsList(mergedNews().slice(0, 5)), { meta: meta(P, "news") })}</div>`;
   }
 
@@ -638,7 +658,7 @@
     }
     return out;
   }
-  const fwCell = (f, d = 2) => (f ? `${pct(f.v, d)}<span class="sub">${f.desde === "hoy" ? "desde hoy" : "desde " + esc(f.desde)}</span>` : `<span class="na">—</span>`);
+  const fwCell = (f, d = 2) => (f ? `<span title="${f.desde === "hoy" ? "Desde hoy" : "Desde el vencimiento de " + esc(f.desde)}">${pct(f.v, d)}<span class="sub">${f.desde === "hoy" ? "hoy" : esc(f.desde)}</span></span>` : `<span class="na">—</span>`);
   // Bonos (TIR anual): bono contra bono las forwards saltan mucho (un papel caro o barato las distorsiona), así que
   // se calculan sobre la curva ajustada (la línea del gráfico) entre plazos fijos de duration.
   function tramosFw(rows, plazos) {
@@ -827,8 +847,8 @@
       <span><b>CER</b> ${fmt(bc.cer?.valor, 2)}</span><span><b>UVA</b> ${fmt(bc.uva?.valor, 2)}</span></div>`;
     const vcF = vsCurva(pf, "dias", "tem", 30), vcC = vsCurva(cer, "dur_mod", "tir", 0.08);
     const fwF = forwards(pf, (r) => r.dias, (r) => (r.pago_final && r.precio ? r.pago_final / r.precio : NaN), 20, 30);
-    const fija = panel("Tasa fija · LECAP y BONCAP", table(["Ticker", "Tipo", "Vto.", "Días", "Precio", "Dif", "Pago final", "TEM", `<span title="Cambio de la TEM en el último mes, en pb de TEM">TEM 1 m</span>`, `<span title="TEM de la letra menos la de la curva ajustada a su plazo, en pb de TEM. Positivo: rinde más que sus vecinos (barata)">vs curva</span>`, FW_TIT("TEM, entre vencimientos"), "TNA", "TIREA"],
-        pf.map((r) => fila(r, [tk(r), r.tipo, dmy(r.vto), r.dias, fmt(r.precio, 2), chg(r.d), fmt(r.pago_final, 2), pct(r.tem), dTasa(r.tem, (atras()[r.ticker] || {}).m), vcCell(vcF[r.ticker]), fwCell(fwF[r.ticker]), pct(r.tna, 1), pct(r.tirea, 1)])))
+    const fija = panel("Tasa fija · LECAP y BONCAP", table(["Ticker", "Tipo", "Vto.", "Días", "Precio", "Dif", "Pago final", "TEM", `<span title="Cambio de la TEM en el último mes, en pb de TEM">TEM 1 m</span>`, `<span title="TEM de la letra menos la de la curva ajustada a su plazo, en pb de TEM. Positivo: rinde más que sus vecinos (barata)">vs curva</span>`, FW_TIT("TEM, entre vencimientos"), "TNA"],
+        pf.map((r) => fila(r, [tk(r), r.tipo, dmy(r.vto), r.dias, fmt(r.precio, 2), chg(r.d), fmt(r.pago_final, 2), pct(r.tem), dTasa(r.tem, (atras()[r.ticker] || {}).m), vcCell(vcF[r.ticker]), fwCell(fwF[r.ticker]), pct(r.tna, 1)])))
       + (() => { const la = blk(D, "lecaps_auto") || {}, sinPago = pf.filter((r) => r.pago_final == null).map((r) => r.ticker);
           return `<div class="note">"vs curva": pb de TEM por encima (verde, relativamente barata) o por debajo (roja, cara) de lo que marcan sus 4 vecinos de plazo; con menos de 30 días no se calcula. Forward: TEM que el mercado descuenta para el tramo entre el vencimiento de la letra indicada debajo (al menos 20 días antes) y el de esta; si va bajando a lo largo de la curva, el mercado espera bajas de tasa. Las letras nuevas se suman solas: el pago final se calcula con la TEM y la fecha de emisión de la ficha de BYMA (o del resultado de licitación de Finanzas).${(la.automaticas || []).length ? ` Calculadas automáticamente: ${esc(la.automaticas.join(", "))}.` : ""}${sinPago.length ? ` Todavía sin condiciones publicadas: ${esc(sinPago.join(", "))} (se reintenta cada día).` : ""}</div>`; })(), { lead: true, meta: m });
     const cerT = panel("Bonos CER", table(["Ticker", "Vto.", "Días", "Precio", "Dif", "TIR real", "TIR 1 m", "vs curva", "MD"],
