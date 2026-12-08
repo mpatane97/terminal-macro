@@ -545,6 +545,32 @@ def ar_market():
                 "d": num(stocks.get(t, {}).get("pct_change")), "vol": _vol(stocks.get(t)), "monto_prom": (pg.get("monto_prom") or {}).get(t),
                 **_chg(hist, t, num(stocks.get(t, {}).get("c")))} for t in pg.get("tickers", []) if t in stocks])
 
+    # obligaciones negociables más operadas (la lista la arma la corrida diaria): precio en dólares MEP por 100 VN
+    on_sel = read_json(HIST / "ons.json", {}) or {}
+    ons_rows = []
+    if on_sel.get("tickers"):
+        try:
+            corp = {r["symbol"]: r for r in _d912("/live/arg_corp")}
+        except Exception as e:  # noqa: BLE001
+            log.warning("data912 ONs: %s", e)
+            corp = {}
+        for b in on_sel["tickers"]:
+            sp = (on_sel.get("especie") or {}).get(b, b)
+            r = corp.get(sp) or {}
+            p_ = num(r.get("c"))
+            usd = sp.endswith(("D", "C")) and sp != b
+            # monto de hoy: especies en dólares (MEP y cable) en US$; la de pesos aparte (la página la pasa al MEP)
+            monto_usd = 0.0
+            for x in ("O", "D", "C"):
+                e_ = corp.get(b + x) or {}
+                c_, v_ = num(e_.get("c")) or 0, num(e_.get("v")) or 0
+                monto_usd += v_ * c_ / 100 * (1 if x in "DC" else 0)
+            o_ = corp.get(b + "O") or {}
+            ons_rows.append({"ticker": b, "especie": sp, "nombre": (on_sel.get("nombres") or {}).get(b), "usd": usd,
+                             "precio": p_, "d": num(r.get("pct_change")), "vol": _vol(r),
+                             "monto_usd_dc": monto_usd, "monto_ars_o": (num(o_.get("v")) or 0) * (num(o_.get("c")) or 0) / 100,
+                             "monto_prom": (on_sel.get("monto_prom") or {}).get(b), **_chg(hist, sp, p_)})
+        _marcar_operados(ons_rows)
     ced = {r["symbol"]: r for r in _d912("/live/arg_cedears")}
     def opcional(path):  # MEP/CCL implícitos: sin equivalente en BYMA; si data912 no responde, quedan vacíos
         try:
@@ -601,6 +627,9 @@ def ar_market():
     for r in (acciones + panel + general + cedears + ([etf] if etf else [])) if today else []:
         if r.get("precio"):
             hist.setdefault(r["ticker"], {})[today] = r["precio"]
+    for r in ons_rows if today else []:
+        if r.get("precio"):
+            hist.setdefault(r["especie"], {})[today] = r["precio"]
     write_json(HIST / "ar_closes.json", _trim(hist))
     write_json(HIST / "diagnostico_etf.json", {"fecha": now_iso(), "d912_con_MERV": DIAG.get("d912_con_MERV"), "d912_rutas": DIAG.get("d912_rutas"),
                                                "rava_MERV": (DIAG.get("rava") or {}).get("MERV"), "etf": etf})
@@ -614,7 +643,7 @@ def ar_market():
         log.info("vencidos, fuera de las tablas: %s", vencidos)
     soberanos, bopreal, pesos, cer_tamar, dl = ([r for r in g if vigente(r)] for g in (soberanos, bopreal, pesos, cer_tamar, dl))
     return {"soberanos": soberanos, "bopreal": bopreal, "pesos_fija": pesos, "cer_tamar": cer_tamar, "dolar_linked": dl, "a3500_ref": a35,
-            "etf_merval": etf, "cedear_auto": cedear_auto, "vencidos": vencidos,
+            "etf_merval": etf, "cedear_auto": cedear_auto, "vencidos": vencidos, "ons": ons_rows,
             "acciones": acciones, "panel_lider": panel, "panel_general": general, "cedears": cedears,
             "nombres": {**{t: e.get("nombre") for t, e in a.get("empresas", {}).items()}, **(pg.get("nombres") or {})},
             "adr_local": {e["adr"]: t for t, e in a.get("empresas", {}).items() if e.get("adr")}, "cedears_mega": mega, "sectores": a.get("sectores", {}), "liquidacion": settle.isoformat()}, \

@@ -1262,6 +1262,77 @@ def panel_general():
     return out, "data912 (monto operado), BYMA (nombres)"
 
 
+def _base_on(sym, simbolos):
+    """YM34O / YM34D / YM34C → YM34 (misma ON en pesos, dólar MEP y cable)."""
+    return sym[:-1] if sym[-1:] in ("O", "D", "C") and len(sym) > 2 and any(sym[:-1] + x in simbolos for x in "ODC" if x != sym[-1]) else sym
+
+
+def ons():
+    """Obligaciones negociables más operadas: monto promedio de las últimas 20 ruedas, sumando la especie en pesos,
+    la de dólar MEP y la de cable (todo pasado a pesos al MEP). Guarda el monto de cada día en history/montos_ons.json
+    y la selección en history/ons.json, que usa la corrida de precios."""
+    import feriados
+    import lecaps
+    n_sel = CFG["argentina"].get("ons_cantidad", 15)
+    filas = http_get("https://data912.com/live/arg_corp", timeout=30)
+    if not isinstance(filas, list) or not filas:
+        raise RuntimeError("data912 no devolvió obligaciones negociables")
+    simbolos = {r.get("symbol") for r in filas if r.get("symbol")}
+    cot = ((((read_json(DATA / "prices.json", {}) or {}).get("dolares") or {}).get("data") or {}).get("cotizaciones") or [])
+    mep = next((num(c.get("venta")) for c in cot if c.get("id") == "bolsa"), None)
+    if not mep:   # respaldo: último MEP de la historia de dólares
+        h = (read_json(HIST / "dolares.json", {}) or {}).get("bolsa") or {}
+        mep = h[max(h)] if h else None
+    if not mep:
+        raise RuntimeError("sin dólar MEP para pasar los montos a una misma moneda")
+    hoy = today_ar()
+    montos = read_json(HIST / "montos_ons.json", {}) or {}
+    if feriados.es_habil(hoy):
+        dia = {}
+        for r in filas:
+            t, c, v = r.get("symbol") or "", num(r.get("c")) or 0, num(r.get("v")) or 0
+            if not t or not c or not v:
+                continue
+            m = v * c / 100 * (mep if t.endswith(("D", "C")) and _base_on(t, simbolos) != t else 1)   # precio por 100 VN
+            b = _base_on(t, simbolos)
+            dia[b] = dia.get(b, 0) + m
+        for b, m in dia.items():
+            montos.setdefault(b, {})[hoy.isoformat()] = m
+    corte = (hoy - timedelta(days=45)).isoformat()
+    montos = {b: {d: v for d, v in s_.items() if d >= corte} for b, s_ in montos.items()}
+    montos = {b: s_ for b, s_ in montos.items() if s_}
+    write_json(HIST / "montos_ons.json", montos)
+
+    def promedio(s_):
+        v = [x for d, x in sorted(s_.items()) if d < hoy.isoformat()][-20:] or list(s_.values())[-1:]
+        return sum(v) / len(v) if v else 0
+    prom = {b: promedio(s_) for b, s_ in montos.items()}
+    sel = [b for b, v in sorted(prom.items(), key=lambda x: -x[1])[:n_sel] if v > 0]
+    # especie que se muestra: la de dólar MEP (D) si existe; si no, la que haya
+    especie = {b: next((b + x for x in ("D", "C", "O") if b + x in simbolos), b) for b in sel}
+    # emisor: ficha técnica de BYMA (se guarda; sin BYMA, el ticker) y nombres cargados a mano
+    nombres = read_json(HIST / "nombres_ons.json", {}) or {}
+
+    def nombre(b):
+        try:
+            f = lecaps.ficha_byma(especie[b], intentos=1) or {}
+        except Exception:  # noqa: BLE001
+            return b, None
+        n = f.get("emisor") or f.get("razonSocial")
+        return b, (" ".join(w.capitalize() if len(w) > 3 else w for w in str(n).split()) if n else "")
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as ex:
+        for b, n in ex.map(nombre, [b for b in sel if not nombres.get(b)]):
+            if n is not None:
+                nombres[b] = n
+    write_json(HIST / "nombres_ons.json", nombres)
+    nombres.update(CFG["argentina"].get("nombres_ons", {}))
+    out = {"tickers": sel, "especie": especie, "nombres": {b: nombres.get(b) or None for b in sel},
+           "monto_prom": {b: prom[b] / mep for b in sel}, "ruedas": max((len(montos[b]) for b in sel), default=0)}
+    write_json(HIST / "ons.json", out)
+    return out, "data912 (monto operado), BYMA (emisor)"
+
+
 COND_FIN = [  # (serie FRED, nombre, unidad, multiplicador, sube = más tensión)
     ("BAMLH0A0HYM2", "Spread high yield EE.UU.", "pb", 100, True),
     ("BAMLC0A0CM", "Spread grado de inversión EE.UU.", "pb", 100, True),
@@ -1373,6 +1444,7 @@ if __name__ == "__main__":
         "feriados": feriados_block,   # primero: los cálculos de días hábiles lo usan
         # los más lentos arrancan primero, así no quedan esperando lugar
         "panel_general": panel_general,       # la ficha de estas acciones se arma con la lista del día anterior
+        "ons": ons,
         "fichas_empresas": fichas_empresas,   # también da la capitalización de cada empresa
         "fichas_acciones": fichas_acciones,
         "fichas_bonos": fichas_bonos,
