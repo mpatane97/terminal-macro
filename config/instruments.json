@@ -985,7 +985,7 @@
       },
       {
         "fuente": "Google Noticias",
-        "url": "https://news.google.com/rss/search?q=BCRA+OR+%22riesgo+pa%C3%ADs%22+OR+%22Tesoro%22+OR+INDEC+OR+%22bonos+argentinos%22+when%3A1d&hl=es-419&gl=AR&ceid=AR%3Aes-419",
+        "url": "https://news.google.com/rss/search?q=%28BCRA+OR+%22riesgo+pa%C3%ADs%22+OR+Tesoro+OR+INDEC+OR+%22bonos+argentinos%22%29+%28site%3Ainfobae.com+OR+site%3Aclarin.com+OR+site%3Alanacion.com.ar+OR+site%3Aambito.com+OR+site%3Acronista.com+OR+site%3Aiprofesional.com+OR+site%3Aperfil.com+OR+site%3Aeleconomista.com.ar+OR+site%3Abloomberglinea.com+OR+site%3Apagina12.com.ar%29+when%3A1d&hl=es-419&gl=AR&ceid=AR%3Aes-419",
         "filtrar": false
       }
     ]
