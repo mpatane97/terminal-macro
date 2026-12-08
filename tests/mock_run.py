@@ -130,6 +130,12 @@ def fake_get(url, params=None, headers=None, timeout=20, retries=2, as_json=True
         return [{"symbol": t, "c": round(random.uniform(500, 9000), 1), "pct_change": round(random.uniform(-3, 3), 2), "v": random.randint(1000, 900000)} for t in
                 ["ALUA", "BBAR", "BMA", "BYMA", "CEPU", "COME", "CRES", "EDN", "GGAL", "IRSA", "LOMA", "METR", "PAMP", "SUPV", "TECO2",
                  "TGNO4", "TGSU2", "TRAN", "TXAR", "VALO", "YPFD", "MORI", "BHIP", "LONG", "AGRO", "YPFDD"]]
+    if "data912.com/live/arg_corp" in url:
+        out = []
+        for i, b in enumerate(["YM34", "YMCX", "TLCM", "MGCO", "VSCT", "PNDC", "TTC9", "CRCJ", "IRCP", "RUCD", "LOC5", "GN49", "TSC3", "PECO", "CS48", "AERB", "BYCH"]):
+            out.append({"symbol": b + "O", "c": round(random.uniform(140000, 160000), 0), "pct_change": round(random.uniform(-1, 1), 2), "v": random.randint(10000, 900000)})
+            out.append({"symbol": b + "D", "c": round(random.uniform(95, 105), 2), "pct_change": round(random.uniform(-1, 1), 2), "v": random.randint(10000, 900000) * (i + 1)})
+        return out
     if "data912.com/live/arg_cedears" in url:
         return [{"symbol": t, "c": p, "pct_change": round(random.uniform(-2, 2), 2)} for t, p in {"SPY": 46800, "GOOGL": 9200, "NU": 16100, "NVDA": 10900, "MELI": 24500, "KO": 18900}.items()]
     if "data912.com/live/mep" in url:
@@ -322,7 +328,7 @@ common.today_ar = lambda: TODAY
 
 OUT.mkdir(parents=True, exist_ok=True)
 d = common.run_blocks(OUT / "daily.json", {k: getattr(fetch_daily, k) for k in
-    ["us_macro", "fed", "treasuries", "ar_bcra", "ipc", "riesgo_pais", "emae", "rem", "bandas", "dolares_hist", "ar_backfill", "calendar_us", "calendar_ar", "calendar_intl", "us_senales", "megacaps_info", "earnings", "lecaps_auto", "cer_auto", "feriados_block", "avisos", "licitaciones_resultado", "tasas_bancos_centrales", "tamar_terms", "panel_general", "condiciones_fin", "tablero_ar", "sorpresas"]})
+    ["us_macro", "fed", "treasuries", "ar_bcra", "ipc", "riesgo_pais", "emae", "rem", "bandas", "dolares_hist", "ar_backfill", "calendar_us", "calendar_ar", "calendar_intl", "us_senales", "megacaps_info", "earnings", "lecaps_auto", "cer_auto", "feriados_block", "avisos", "licitaciones_resultado", "tasas_bancos_centrales", "tamar_terms", "panel_general", "condiciones_fin", "tablero_ar", "sorpresas", "ons"]})
 p = common.run_blocks(OUT / "prices.json", {k: getattr(fetch_prices, k) for k in ["markets", "dolares", "ar_market", "fed_probs", "cauciones", "news"]})
 d["fichas_acciones"] = common.run_blocks(OUT / "fichas_run3.json", {"fichas_acciones": fetch_daily.fichas_acciones})["fichas_acciones"]
 d["fichas_empresas"] = common.run_blocks(OUT / "fichas_run2.json", {"fichas_empresas": fetch_daily.fichas_empresas})["fichas_empresas"]
