@@ -982,6 +982,11 @@
       {
         "fuente": "Bloomberg Línea",
         "url": "https://www.bloomberglinea.com/arc/outboundfeeds/rss/?outputType=xml"
+      },
+      {
+        "fuente": "Google Noticias",
+        "url": "https://news.google.com/rss/search?q=BCRA+OR+%22riesgo+pa%C3%ADs%22+OR+%22Tesoro%22+OR+INDEC+OR+%22bonos+argentinos%22+when%3A1d&hl=es-419&gl=AR&ceid=AR%3Aes-419",
+        "filtrar": false
       }
     ]
   },
