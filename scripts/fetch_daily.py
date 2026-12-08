@@ -47,11 +47,22 @@ def fred_next_release(series_id):
         return None
 
 
+def _mes_o_vecinos(serie, d):
+    """Valor de un mes en una serie mensual {fecha: valor}; si falta (el CPI de octubre de 2025 no se publicó por el
+    cierre del gobierno de EE.UU.), el promedio geométrico del mes anterior y el siguiente."""
+    k = d.isoformat()
+    if serie.get(k) is not None:
+        return serie[k]
+    ant = (d.replace(day=1) - timedelta(days=1)).replace(day=1).isoformat()
+    sig = (d.replace(day=28) + timedelta(days=4)).replace(day=1).isoformat()
+    a, b = serie.get(ant), serie.get(sig)
+    return (a * b) ** 0.5 if a and b else None
+
+
 def _yoy(s, i):
     d = datetime.strptime(s[i][0], "%Y-%m-%d").date()
-    target = date(d.year - 1, d.month, 1).isoformat()
-    prev = [v for dd, v in s if dd == target]
-    return pct(s[i][1], prev[0]) if prev else None
+    prev = _mes_o_vecinos(dict(s), date(d.year - 1, d.month, 1))
+    return pct(s[i][1], prev) if prev else None
 
 
 def us_macro():
@@ -552,7 +563,7 @@ def _sorpresas_us():
             s = series[sid]
             v = s.get(per.isoformat())
             ant = s.get((per - timedelta(days=1)).replace(day=1).isoformat())
-            ant12 = s.get(per.replace(year=per.year - 1).isoformat())
+            ant12 = _mes_o_vecinos(s, per.replace(year=per.year - 1))
             real = None
             if v is not None:
                 if calc == "nivel":
