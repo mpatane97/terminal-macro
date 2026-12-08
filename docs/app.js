@@ -565,8 +565,8 @@
     const tasa = (pl, n) => (t[pl] ? card(n, pct(t[pl].tasa, 2), t[pl].d_pb, "pb") : "");
     const grupo = (titulo, html) => `<div class="kgrupo"><h3>${titulo}</h3><div class="kpis">${html}</div></div>`;
     const franja = `<section class="panel"><h2><span>Más precios · variación del día</span><span class="src">${esc(meta(P, "markets").source || "")}</span></h2><div class="body franja">
-      ${grupo("Argentina", dolc("mayorista", "Mayorista") + dolc("bolsa", "MEP") + dolc("contadoconliqui", "CCL") + card("Riesgo país", `${fmt(rp.last, 0)} pb`, rp.d_pb, "pb") + mkc("MERVAL", "Merval") + bon("AL30") + bon("GD30"))}
-      ${grupo("EE.UU.", mkc("SPX", "S&P 500") + mkc("NDX", "Nasdaq 100") + mkc("VIX", "VIX", true) + tasa("2y", "Treasury 2 años") + tasa("10y", "Treasury 10 años"))}
+      ${grupo("Argentina", dolc("mayorista", "Mayorista") + dolc("bolsa", "MEP") + bon("AL30") + bon("GD30"))}
+      ${grupo("EE.UU.", mkc("NDX", "Nasdaq 100") + tasa("2y", "Treasury 2 años"))}
       ${grupo("Global", mkc("DXY", "DXY") + mkc("BRENT", "Brent") + mkc("ORO", "Oro") + mkc("SOJA", "Soja") + mkc("BTC", "Bitcoin"))}
       <div class="note">Fed: ${fed.rango ? `${fmt(fed.rango[0], 2)}–${fmt(fed.rango[1], 2)}%` : "—"} · próximo FOMC ${dmy((fed.proximo_fomc || [])[0])}${fo ? ` (recorte ${fmt(fo.cut, 0)}% · mantener ${fmt(fo.hold, 0)}% · suba ${fmt(fo.hike, 0)}%)` : ""} · CPI ${fmt(cpi.valor, 1)}% i.a. · desempleo ${fmt(un.valor, 1)}%.
       Argentina: IPC ${esc(ip.periodo || "")} ${fmt(ip.mensual, 1)}% m/m (${fmt(ip.interanual, 1)}% i.a.) · REM 12 meses ${fmt(bc.rem_12m?.valor, 1)}% · TAMAR ${fmt(bc.tamar?.valor, 2)}%. Tasas: en rojo cuando suben (el precio de los bonos cae).</div></div></section>`;
@@ -719,15 +719,12 @@
     const cf = blk(D, "condiciones_fin") || [];
     const u = (r, v, sig) => { const c = r.tension ? chgInv : chg;  // si subir es tensión, la suba va en rojo
       return v == null ? "—" : r.unidad === "US$ mil M" ? (sig ? c(v, 0, "") : `${fmt(v, 0)}`) : r.unidad === "pb" ? (sig ? c(v, 0, " pb") : `${fmt(v, 0)} pb`) : r.unidad === "%" ? (sig ? c(v * 100, 0, " pb") : pct(v, 2)) : (sig ? c(v, 2, "") : fmt(v, 2)); };
-    const estadoCf = (r) => { if (r.tension == null || r.pctl12 == null) return `<span class="na">—</span>`;
-      const p = r.tension ? r.pctl12 : 100 - r.pctl12;   // la liquidez: alta = holgado
-      return p >= 80 ? chip("rojo", "Tenso") : p <= 20 ? chip("verde", "Holgado") : chip("amarillo", "Normal"); };
     const idCf = { BAMLH0A0HYM2: "hy", BAMLC0A0CM: "ig", DFII10: "real10", T10YIE: "be10", T10Y2Y: "pend", NFCI: "nfci", LIQ_FED: "liq" };
-    const cfHtml = table(["Indicador", "Último", "Semana", "Mes", "Rango 12 meses", "Percentil", "6 meses", "Estado"], cf.map((r) => Object.assign([
+    const cfHtml = table(["Indicador", "Último", "Semana", "Mes", "Rango 12 meses", "Percentil", "6 meses"], cf.map((r) => Object.assign([
       `${esc(r.nombre)}<span class="sub">${dmy(r.fecha)}${r.unidad === "US$ mil M" ? " · miles de M US$" : ""}</span>`, `<b>${u(r, r.valor)}</b>`, u(r, r.d_sem, true), u(r, r.d_mes, true),
-      `${u(r, r.min12)} – ${u(r, r.max12)}`, r.pctl12 != null ? fmt(r.pctl12, 0) : "—", spark(r.serie, r.tension), estadoCf(r)], idCf[r.id] ? { ind: idCf[r.id], cls: "clic" } : {})), [0])
-      + `<div class="note">Percentil: dónde está hoy dentro de los últimos 12 meses (100 = máximo). Estado, para los que suben con la tensión: percentil 80 o más "tenso", 20 o menos "holgado". Spreads: rendimiento extra que pagan los bonos corporativos sobre los Treasuries; cuando suben, el mercado pide más por el riesgo y suele preceder caídas en emergentes. NFCI: positivo = condiciones más ajustadas que el promedio histórico. Liquidez neta: activos de la Fed menos la cuenta del Tesoro y los repos reversos; al revés que el resto, subir es holgura. Clic en cada fila para ver su interpretación.</div>`;
-    return `${L.lect}<div class="cols-2"><div class="view">${L.sem}${panel("Fed", fedHtml, { meta: meta(D, "fed") })}${L.real}</div>
+      `${u(r, r.min12)} – ${u(r, r.max12)}`, r.pctl12 != null ? fmt(r.pctl12, 0) : "—", spark(r.serie, r.tension)], idCf[r.id] ? { ind: idCf[r.id], cls: "clic" } : {})), [0])
+      + `<div class="note">Percentil: dónde está hoy dentro de los últimos 12 meses (100 = máximo). Cambios en rojo: más tensión (en la liquidez de la Fed, subir es holgura). Tocá una fila para ver qué es y cómo leerla.</div>`;
+    return `${L.lect}<div class="cols-2"><div class="view">${panel("Fed", fedHtml, { meta: meta(D, "fed") })}${L.real}</div>
       <div class="view">${panel("Treasuries", tsyHtml, { meta: meta(D, "treasuries") })}${L.mvf}</div></div>
       ${panel("Condiciones financieras", cfHtml, { meta: meta(D, "condiciones_fin") })}
       <div class="cols-2"><div class="view">${panel("Macro EE.UU.", macroHtml, { meta: meta(D, "us_macro") })}</div><div class="view">${panel("Sorpresa de los datos", sorpresasUS(), { meta: meta(D, "sorpresas") })}</div></div>`;
