@@ -1299,8 +1299,12 @@ def ons():
     hoy = today_ar()
     montos = read_json(HIST / "montos_ons.json", {}) or {}
     dia = {}
+    # diagnóstico: qué devuelve data912 (las ONs se quedaron sin montos guardados y desde acá no se ve la fuente)
+    con_cv = sum(1 for r in filas if num(r.get("c")) and num(r.get("v")))
+    write_json(HIST / "diagnostico_ons.json", {"fecha": now_iso(), "filas": len(filas), "con_precio_y_volumen": con_cv,
+               "claves": sorted((filas[0] or {}).keys()) if isinstance(filas[0], dict) else None, "ejemplo": filas[:3]})
     for r in filas:
-        t, c, v = r.get("symbol") or "", num(r.get("c")) or 0, num(r.get("v")) or 0
+        t, c, v = r.get("symbol") or "", num(r.get("c")) or num(r.get("px_bid")) or 0, num(r.get("v")) or 0
         if not t or not c or not v:
             continue
         b = _base_on(t, simbolos)
@@ -1320,6 +1324,8 @@ def ons():
     if not prom:   # todavía sin historia (primera corrida o feriado): el monto que muestra data912 ahora
         prom = dict(dia)
     sel = [b for b, v in sorted(prom.items(), key=lambda x: -x[1])[:n_sel] if v > 0]
+    if not sel:   # sin montos (feriado sin historia, o la fuente sin volumen): se mantiene la última lista
+        raise RuntimeError(f"data912 sin montos de ONs ({len(filas)} filas, {con_cv} con precio y volumen)")
     # especie que se muestra: la de dólar MEP (D) si existe; si no, la que haya
     especie = {b: next((b + x for x in ("D", "C", "O") if b + x in simbolos), b) for b in sel}
     # emisor: ficha técnica de BYMA (se guarda; sin BYMA, el ticker) y nombres cargados a mano
@@ -1451,6 +1457,52 @@ def lecaps_auto():
     return resumen, "BYMA ficha técnica; respaldo: Secretaría de Finanzas"
 
 
+def foto_diaria():
+    """Foto de los datos clave al cierre de cada día hábil, en un archivo que crece con el tiempo.
+    Así la historia de largo plazo no depende de que las fuentes sigan dando series viejas."""
+    import feriados
+    hoy = today_ar()
+    if not feriados.es_habil(hoy):
+        return
+    d = read_json(DATA / "daily.json", {}) or {}
+    p = read_json(DATA / "prices.json", {}) or {}
+    g = lambda src, k: ((src.get(k) or {}).get("data")) or {}
+    foto = {}
+    def pon(k, v, dec=2):
+        if isinstance(v, (int, float)):
+            foto[k] = round(float(v), dec)
+    rp = g(d, "riesgo_pais"); pon("riesgo_pais", rp.get("last"), 0)
+    ta = g(d, "tablero_ar")
+    for k in ("brecha", "dist_techo", "reservas", "compras20"):
+        pon(k, (ta.get(k) or {}).get("valor"))
+    cot = {c.get("id"): c for c in (g(p, "dolares").get("cotizaciones") or [])}
+    for k, nom in (("mayorista", "mayorista"), ("bolsa", "mep"), ("contadoconliqui", "ccl"), ("blue", "blue")):
+        pon(nom, (cot.get(k) or {}).get("venta"))
+    mk = {x.get("id"): x for arr in g(p, "markets").values() for x in (arr or []) if isinstance(x, dict)}
+    for k in ("MERVAL", "SPX", "NDX", "VIX", "DXY", "BRENT", "ORO", "SOJA", "BTC", "EEM"):
+        pon(k.lower(), (mk.get(k) or {}).get("last"))
+    for r in g(d, "treasuries").get("curva") or []:
+        pon("ust_" + r.get("plazo", ""), r.get("tasa"))
+    for r in g(d, "condiciones_fin") or []:
+        pon({"BAMLH0A0HYM2": "hy", "BAMLC0A0CM": "ig", "DFII10": "real10", "T10YIE": "be10", "LIQ_FED": "liq_fed"}.get(r.get("id"), ""), r.get("valor"), 3)
+    foto.pop("", None)
+    arm = g(p, "ar_market")
+    tir = {r.get("ticker"): r.get("tir") for r in (arm.get("soberanos") or []) + (arm.get("bopreal") or [])}
+    for t in ("GD30", "GD35", "GD38", "GD41", "AL30", "AL35", "BPOA8", "BPOB8"):
+        pon("tir_" + t.lower(), tir.get(t))
+    ip = g(d, "ipc"); pon("ipc_mensual", ip.get("mensual")); pon("ipc_interanual", ip.get("interanual"))
+    bc = g(d, "ar_bcra"); pon("tamar", (bc.get("tamar") or {}).get("valor"))
+    if not foto:
+        return
+    path = HIST / "historia_diaria.json"
+    h = read_json(path, {}) or {}
+    filas = h.get("filas") or {}
+    filas[hoy.isoformat()] = foto   # si corre más de una vez en el día, queda la última
+    write_json(path, {"nota": "Foto diaria de los datos clave (una fila por día hábil). La arma fetch_daily.py al final de cada corrida.",
+                      "actualizado": now_iso(), "filas": dict(sorted(filas.items()))})
+    log.info("foto diaria: %d datos guardados para %s", len(foto), hoy)
+
+
 if __name__ == "__main__":
     run_blocks(DATA / "daily.json", primero=("feriados",), hilos=12, builders={
         "feriados": feriados_block,   # primero: los cálculos de días hábiles lo usan
@@ -1488,3 +1540,7 @@ if __name__ == "__main__":
         "avisos": avisos,
     })
     log.info("daily.json actualizado %s", now_iso())
+    try:
+        foto_diaria()
+    except Exception as e:   # la foto nunca debe tirar abajo la corrida
+        log.warning("foto diaria: %s", e)
