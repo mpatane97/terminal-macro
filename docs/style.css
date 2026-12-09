@@ -332,3 +332,21 @@ nav.tabs button[aria-selected="true"] { color: var(--accent); box-shadow: 0 2px 
 .ficha-caja { border-top: 3px solid var(--accent); }
 .ficha-caja h2 { color: var(--accent); }
 footer { border-top: 1px solid var(--line); padding-top: 10px; }
+
+
+/* ---------- Subpestañas, franjas de números clave y notas plegables ---------- */
+.subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 2px; }
+.subtabs button { font: 500 13px var(--font-ui); color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.subtabs button:hover { color: var(--fg); border-color: var(--accent); }
+.subtabs button[aria-selected="true"] { color: #0a1428; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.subtabs-ayuda { font-size: 11px; margin-left: 6px; }
+@media (max-width: 700px) { .subtabs-ayuda { display: none; } }
+.kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
+.kpi-row .kpi-big b { font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-row .kpi-big > span:last-child { font-size: 12px; }
+details.nota-pleg { padding: 2px 16px 8px; }
+details.nota-pleg summary { cursor: pointer; color: var(--muted); font-size: 12px; list-style: none; width: max-content; }
+details.nota-pleg summary::-webkit-details-marker { display: none; }
+details.nota-pleg summary:hover { color: var(--accent); }
+details.nota-pleg[open] summary { color: var(--accent); margin-bottom: 4px; }
+details.nota-pleg > div { color: var(--muted); font-size: 12px; line-height: 1.5; }

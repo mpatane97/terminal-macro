@@ -506,7 +506,10 @@
       const r = by(id); if (r.last == null) continue;
       con({ DXY: "dxy", VIX: "vix", BRENT: "brent", SOJA: "soja" }[id], () => add(nombre, fmt(r.last, dec(r.last)), (inv ? chgInv : chg)(r.m), r.p12, r.spark, dir, nota));
     }
-    // balance del contexto: cada indicador suma +1 (favorable), 0 (neutral) o −1 (desfavorable) según su nivel
+    // balance del contexto: cada indicador suma +1 (favorable), 0 (neutral) o −1 (desfavorable) según su nivel,
+    // ponderado por su importancia para los activos argentinos (el riesgo país pesa 6 veces más que la soja)
+    const PESO = { "riesgo país": 3, "reservas": 2, "brecha": 2, "compras del BCRA": 2, "distancia al techo": 2, "tasa real en pesos": 1.5, "spread high yield": 1.5,
+      "Treasury 10 años": 1, "DXY": 1, "VIX": 1, "Brent": 0.5, "soja": 0.5 };
     const senal = [];
     const sen = (nombre, p, dir) => { if (p == null || !dir) return senal.push([nombre, 0]); const n = p >= 80 ? 1 : p <= 20 ? -1 : 0; senal.push([nombre, n === 0 ? 0 : (n === 1) === (dir === "bueno") ? 1 : -1]); };
     sen("riesgo país", rc.pctl12, "malo"); sen("brecha", b.pctl12, "malo"); sen("distancia al techo", dt.pctl12, "bueno"); sen("reservas", rs.pctl12, "bueno"); sen("compras del BCRA", cp.pctl12, "bueno");
@@ -514,7 +517,10 @@
     sen("Treasury 10 años", t10.pctl12, "malo"); if (hy) sen("spread high yield", hy.pctl12, "malo");
     for (const [id, nombre, dir] of [["DXY", "DXY", "malo"], ["VIX", "VIX", "malo"], ["BRENT", "Brent", "bueno"], ["SOJA", "soja", "bueno"]]) { const r = by(id); if (r.last != null) sen(nombre, r.p12, dir); }
     const fav = senal.filter((x) => x[1] > 0).map((x) => x[0]), des = senal.filter((x) => x[1] < 0).map((x) => x[0]), neu = senal.length - fav.length - des.length;
-    const tono = fav.length - des.length >= 3 ? ["verde", "Contexto favorable"] : des.length - fav.length >= 3 ? ["rojo", "Contexto desfavorable"] : ["amarillo", "Contexto mixto"];
+    const w = (x) => PESO[x[0]] ?? 1, wTot = senal.reduce((a, x) => a + w(x), 0) || 1;
+    const wFav = senal.filter((x) => x[1] > 0).reduce((a, x) => a + w(x), 0), wDes = senal.filter((x) => x[1] < 0).reduce((a, x) => a + w(x), 0);
+    const puntaje = (wFav - wDes) / wTot;   // de −1 (todo en contra) a +1 (todo a favor)
+    const tono = puntaje >= 0.25 ? ["verde", "Contexto favorable"] : puntaje <= -0.25 ? ["rojo", "Contexto desfavorable"] : ["amarillo", "Contexto mixto"];
     const balance = `<div class="balance">${chip(tono[0], tono[1])} <span><b class="up">${fav.length} favorables</b> · ${neu} neutrales · <b class="down">${des.length} desfavorables</b></span>
       ${fav.length ? `<span class="na">A favor: ${esc(fav.join(", "))}.</span>` : ""}${des.length ? `<span class="na">En contra: ${esc(des.join(", "))}.</span>` : ""}</div>`;
     // lectura: lo que está en zona de alerta
@@ -526,10 +532,11 @@
     if (t10.pctl12 >= 90) alertas.push(`Treasury a 10 años en máximos del año (${pct(t10.valor, 2)})`);
     if (by("VIX").last > 25) alertas.push(`VIX en zona de estrés (${fmt(by("VIX").last, 1)})`);
     // contexto: veredicto, barra de a favor / neutrales / en contra y lo que hay que vigilar
-    const tot = senal.length || 1, colT = { verde: "var(--up)", rojo: "var(--down)", amarillo: "var(--warn)" }[tono[0]];
+    const colT = { verde: "var(--up)", rojo: "var(--down)", amarillo: "var(--warn)" }[tono[0]];
+    const pesoTxt = senal.map((x) => `${x[0]} ×${String(w(x)).replace(".", ",")}`).join(", ");
     const ctx = `<section class="panel ctx-card"><div class="ctx-tit">Contexto para activos argentinos</div>
       <div class="ctx-big" style="color:${colT}">${tono[1].replace("Contexto ", "").replace(/^./, (x) => x.toUpperCase())}</div>
-      <div class="ctx-bar" title="${esc(`A favor: ${fav.join(", ") || "ninguno"}. En contra: ${des.join(", ") || "ninguno"}.`)}"><i style="width:${fav.length / tot * 100}%;background:var(--up)"></i><i style="width:${neu / tot * 100}%;background:var(--neu-bar)"></i><i style="width:${des.length / tot * 100}%;background:var(--down)"></i></div>
+      <div class="ctx-bar" title="${esc(`A favor: ${fav.join(", ") || "ninguno"}. En contra: ${des.join(", ") || "ninguno"}. La barra y el veredicto pesan cada indicador según su importancia: ${pesoTxt}.`)}"><i style="width:${wFav / wTot * 100}%;background:var(--up)"></i><i style="width:${(wTot - wFav - wDes) / wTot * 100}%;background:var(--neu-bar)"></i><i style="width:${wDes / wTot * 100}%;background:var(--down)"></i></div>
       <div class="ctx-leg"><span><b>${fav.length}</b> a favor</span><span><b>${neu}</b> neutrales</span><span><b>${des.length}</b> en contra</span></div>
       <p>${alertas.length ? `<b>A vigilar:</b> ${esc(alertas.join("; "))}.` : "Ningún indicador en zona de alerta."}</p></section>`;
     // tarjetas: valor, cambio del mes, dónde está en su año y los últimos 6 meses
@@ -749,6 +756,112 @@
   const capsEmp = () => ((blk(D, "fichas_empresas") || {}).caps) || blk(D, "megacaps_info") || {};
   const merv = () => ((blk(P, "markets") || {}).argentina || [])[0] || {};
 
+  /* ---------- Franja de números clave al principio de cada pestaña ---------- */
+  const K = (n, v, pie, tip) => `<div class="kpi-big"${tip ? ` title="${esc(tip)}"` : ""}><span class="n">${esc(n)}</span><b>${v}</b><span>${pie || ""}</span></div>`;
+  const kpis = (cards) => { const c = cards.filter(Boolean); return c.length ? `<div class="kpi-row">${c.join("")}</div>` : ""; };
+  const enHoy = (h) => (h ? `${h} <span class="na">hoy</span>` : "");
+  const enMes = (h) => (h ? `${h} <span class="na">en el mes</span>` : "");
+  const mkId = (id) => Object.values(blk(P, "markets") || {}).flat().find((x) => x && x.id === id) || {};
+  const tsyPl = (pl) => ((blk(D, "treasuries") || {}).curva || []).find((r) => r.plazo === pl) || {};
+  const mkK = (id, n, inv, d) => { const r = mkId(id); return r.last == null ? "" : K(n, fmt(r.last, d ?? dec(r.last)), enHoy((inv ? chgInv : chg)(r.d))); };
+  const ustK = (pl, n) => { const t = tsyPl(pl); return t.tasa == null ? "" : K(n, pct(t.tasa, 2), enHoy(chgInv(t.d_pb, 0, " pb"))); };
+  const rpK = () => { const rp = blk(D, "riesgo_pais") || {}; return K("Riesgo país", `${fmt(rp.last, 0)} pb`, enHoy(chgInv(rp.d_pb, 0, " pb"))); };
+  const KP = {
+    ar_macro() {
+      const dol = blk(P, "dolares") || {}, cot = dol.cotizaciones || [], br = dol.brechas || {}, ta = blk(D, "tablero_ar") || {};
+      const may = byId(cot, "mayorista"), ccl = byId(cot, "contadoconliqui"), rs = ta.reservas || {}, b = ta.brecha || {};
+      return kpis([K("Mayorista (A3500)", fmt(may.venta, 2), enHoy(chg(may.d))), K("CCL", fmt(ccl.venta, 2), enHoy(chg(ccl.d))),
+        K("Brecha CCL / oficial", pct(br.ccl_a3500 ?? b.valor, 1), enMes(b.d_mes != null ? chgInv(b.d_mes, 1, " pp") : "")),
+        K("Reservas BCRA", rs.valor != null ? `US$ ${fmt(rs.valor / 1000, 1)} mil M` : "—", enMes(rs.d_mes != null ? chg(rs.d_mes, 0, " M") : "")), rpK()]);
+    },
+    eeuu() {
+      const fed = blk(D, "fed") || {}, macro = blk(D, "us_macro") || [], fo = fedOutlook(0);
+      const cpi = macro.find((r) => r.id === "CPIAUCSL") || {}, un = macro.find((r) => r.id === "UNRATE") || {};
+      return kpis([K("Tasa de la Fed", fed.rango ? `${fmt(fed.rango[0], 2)}–${fmt(fed.rango[1], 2)}%` : "—",
+          `<span class="na">FOMC ${dmy((fed.proximo_fomc || fed.fomc || [])[0])}${fo ? ` · ${[["recorte", fo.cut], ["mantener", fo.hold], ["suba", fo.hike]].sort((a, b) => b[1] - a[1])[0].map((x, i) => (i ? fmt(x, 0) + "%" : x)).join(" ")}` : ""}</span>`),
+        ustK("2y", "Treasury 2 años"), ustK("10y", "Treasury 10 años"),
+        K("Inflación (CPI)", pct(cpi.valor, 1), `<span class="na">interanual · ${esc(mesTxt(cpi.periodo || ""))}</span>`),
+        K("Desempleo", pct(un.valor, 1), `<span class="na">${esc(mesTxt(un.periodo || ""))}${un.anterior != null ? ` · antes ${pct(un.anterior, 1)}` : ""}</span>`)]);
+    },
+    ar_usd() {
+      const sob = (blk(P, "ar_market") || {}).soberanos || [], b = (t) => sob.find((r) => r.ticker === t) || {};
+      const tirK = (t) => { const r = b(t); return r.tir == null ? "" : K(`TIR ${t}`, pct(r.tir, 2), `US$ ${fmt(r.usd, 2)} ${chg(r.d)} <span class="na">hoy</span>`); };
+      const al = b("AL30"), gd = b("GD30"), dif = al.tir != null && gd.tir != null ? (al.tir - gd.tir) * 100 : null;
+      return kpis([rpK(), tirK("GD30"), tirK("GD35"),
+        K("AL30 – GD30", dif != null ? `${fmt(dif, 0)} pb` : "—", `<span class="na">TIR ley local menos ley NY</span>`, "Diferencia de TIR entre el AL30 (ley argentina) y el GD30 (ley Nueva York). Su historia está en la tabla Ley local vs ley Nueva York."),
+        ustK("10y", "Treasury 10 años")]);
+    },
+    ar_pesos() {
+      const c = carryPesos(), rf = c.ref, bc = blk(D, "ar_bcra") || {}, cau = blk(P, "cauciones") || [], rem = (blk(D, "rem") || {}).ipc_mensual || [];
+      const c7 = [...cau].sort((a, b) => Math.abs(a.plazo - 7) - Math.abs(b.plazo - 7))[0];
+      const r0 = rem[0];
+      return kpis([rf ? K(`TEM ${rf.r.ticker}`, pct(rf.r.tem, 2), `<span class="na">LECAP de referencia, ${rf.r.dias} días</span>`) : "",
+        rf && rf.real != null ? K("Tasa real", pct(rf.real, 2), `<span class="${rf.real >= 0 ? "up" : "down"}">${rf.real >= 0 ? "le gana" : "le pierde"} a la inflación esperada</span>`, "TEM de la LECAP de referencia contra la inflación mensual que espera el REM hasta su vencimiento.") : "",
+        c7 ? K(`Caución ${c7.plazo} días`, `${pct(c7.tna, 1)}`, `<span class="na">TNA · TEM ${pct(c7.tem, 2)}</span>`) : "",
+        K("TAMAR", pct(bc.tamar?.valor, 2), `<span class="na">TNA bancos grandes</span>`),
+        r0 ? K(`Inflación esperada ${mesTxt(r0.mes)}`, pct(r0.mediana, 1), `<span class="na">mediana del REM</span>`) : ""]);
+    },
+    ons() {
+      const ons = (blk(P, "ar_market") || {}).ons || [], mep = byId((blk(P, "dolares") || {}).cotizaciones || [], "bolsa");
+      if (!ons.length) return "";
+      const hoy = (r) => (mep.venta ? (r.monto_usd_dc || 0) + (r.monto_ars_o || 0) / mep.venta : 0);
+      const tot = ons.reduce((a, r) => a + hoy(r), 0), prom = ons.reduce((a, r) => a + (r.monto_prom || 0), 0);
+      const top = [...ons].sort((a, b) => hoy(b) - hoy(a))[0];
+      const sub = ons.filter((r) => r.d > 0.0001).length, baj = ons.filter((r) => r.d < -0.0001).length;
+      return kpis([K("Monto operado hoy", `US$ ${fmt(tot / 1e6, 1)} M`, prom ? `<span class="${tot / prom >= 2 ? "volalto" : "na"}">${fmt(tot / prom, 1)}× el promedio</span>` : "", `Suma de las ${ons.length} ONs de la tabla, en dólares MEP.`),
+        top ? K("La más operada hoy", esc(top.especie), `<span class="na">${esc(nombreCorto(top.nombre || ""))} · US$ ${fmt(hoy(top) / 1e6, 1)} M</span>`) : "",
+        K("Suben / bajan hoy", `${sub} / ${baj}`, `<span class="na">de ${ons.length}</span>`), K("Dólar MEP", fmt(mep.venta, 2), enHoy(chg(mep.d)))]);
+    },
+    ar_acciones() {
+      const arm = blk(P, "ar_market") || {}, cot = (blk(P, "dolares") || {}).cotizaciones || [], mv = merv(), ccl = byId(cot, "contadoconliqui");
+      const mu = (blk(D, "fichas_acciones") || {}).merval_usd, muHoy = mv.last && ccl.venta ? mv.last / ccl.venta : null, etf = arm.etf_merval;
+      const pl = arm.panel_lider || [], sub = pl.filter((r) => r.d > 0.0001).length, baj = pl.filter((r) => r.d < -0.0001).length;
+      const d0 = (v) => (v != null && v < 1000 ? 1 : 0);
+      return kpis([K("MSCI Merval", fmt(mv.last, 0), `${chg(mv.d)} <span class="na">hoy</span> · ${chg(mv.m)} <span class="na">mes</span>`, "Desde el 19/10/2026 el Merval lo calcula MSCI (base 100.000). Hasta el 16/10 se usa el S&P Merval llevado a esa base, para no perder la historia."),
+        K("Merval en dólares (CCL)", muHoy ? fmt(muHoy, d0(muHoy)) : "—", mu && mu.pctl12 != null ? `<span class="na">percentil 12 m: ${fmt(mu.pctl12, 0)} (${fmt(mu.min12, d0(mu.max12))} – ${fmt(mu.max12, d0(mu.max12))})</span>` : mu && mu.d_mes_pct != null ? enMes(chg(mu.d_mes_pct, 1)) : ""),
+        etf ? K("ETF MERV", `$ ${fmt(etf.precio, 2)}`, enHoy(chg(etf.d)), "gForce MSCI Merval ETF: replica el MSCI Merval; cotiza en BYMA en pesos.") : "",
+        K("Panel líder", `${sub} <span class="na">suben</span> · ${baj} <span class="na">bajan</span>`, `<span class="na">de ${pl.length} acciones hoy</span>`), K("CCL", fmt(ccl.venta, 2), enHoy(chg(ccl.d)))]);
+    },
+    empresas: () => kpis([mkK("SPX", "S&P 500", false, 0), mkK("NDX", "Nasdaq 100", false, 0), mkK("DJI", "Dow Jones", false, 0), mkK("VIX", "VIX", true, 2), ustK("10y", "Treasury 10 años")]),
+    mercados: () => kpis([mkK("DXY", "Dólar global (DXY)", true, 2), mkK("BRENT", "Brent", false, 2), mkK("ORO", "Oro", false, 0), mkK("BTC", "Bitcoin", false, 0), mkK("EEM", "Emergentes (EEM)", false, 2)]),
+  };
+
+  /* ---------- Pestañas y subpestañas ---------- */
+  const TABS = [
+    { k: "resumen", n: "Resumen", subs: [["resumen", "", ""]] },
+    { k: "macro", n: "Macro", subs: [["ar_macro", "Argentina", "argentina"], ["eeuu", "EE.UU.", "eeuu"]] },
+    { k: "renta", n: "Renta fija", subs: [["ar_usd", "Dólares", "dolares"], ["ar_pesos", "Pesos", "pesos"], ["ons", "ONs", "ons"]] },
+    { k: "acciones", n: "Acciones", subs: [["ar_acciones", "Argentina", "argentina"], ["empresas", "Empresas", "empresas"]] },
+    { k: "mercados", n: "Mundo", subs: [["mercados", "", ""]] },
+    { k: "calendario", n: "Calendario", subs: [["calendario", "", ""]] },
+  ];
+  const tabDe = (v) => TABS.find((t) => t.subs.some((x) => x[0] === v)) || TABS[0];
+  let ultSub = {};
+  try { ultSub = JSON.parse(localStorage.getItem("ultSub") || "{}") || {}; } catch {}
+  const hashDe = (v) => { const t = tabDe(v), s_ = t.subs.find((x) => x[0] === v); return t.subs.length > 1 ? `${t.k}/${s_[2]}` : t.k; };
+  const vistaDeHash = (h) => {
+    const [a, b] = String(h || "").split("/"); if (VIEWS[a] && !TABS.some((t) => t.k === a && t.subs.length > 1)) return a;   // direcciones viejas (#ar_usd)
+    const t = TABS.find((x) => x.k === a); if (!t) return null;
+    const s_ = t.subs.find((x) => x[2] === b) || t.subs.find((x) => x[0] === ultSub[t.k]) || t.subs[0]; return s_[0];
+  };
+  function ir(v) {
+    if (!VIEWS[v]) return;
+    current = v; const t = tabDe(v); ultSub[t.k] = v;
+    try { localStorage.setItem("ultSub", JSON.stringify(ultSub)); } catch {}
+    try { history.replaceState(null, "", "#" + hashDe(v)); } catch {}
+    $("#ficha").hidden = true; render(); window.scrollTo(0, 0);
+  }
+  const subnav = () => { const t = tabDe(current); return t.subs.length < 2 ? "" : `<nav class="subtabs" aria-label="${esc(t.n)}">${t.subs.map(([v, n]) => `<button data-sub="${v}" aria-selected="${v === current}">${esc(n)}</button>`).join("")}<span class="na subtabs-ayuda">← → para cambiar</span></nav>`; };
+
+  // notas largas: quedan plegadas detrás de un ⓘ
+  function plegarNotas(root) {
+    root.querySelectorAll(".note").forEach((n) => {
+      if (n.closest("details, .ficha, .ctx-card") || n.textContent.trim().length < 140) return;
+      const d = document.createElement("details"); d.className = "note nota-pleg";
+      d.innerHTML = `<summary>ⓘ Cómo leerlo</summary><div>${n.innerHTML}</div>`; n.replaceWith(d);
+    });
+  }
+
   function viewArMacro() {
     const dol = blk(P, "dolares") || {}, cot = dol.cotizaciones || [], br = dol.brechas || {};
     const ban = blk(D, "bandas"), bc = blk(D, "ar_bcra") || {}, rp = blk(D, "riesgo_pais") || {};
@@ -814,6 +927,7 @@
     const grafico = panel("Curva en dólares MEP", curve([
         { name: "Ley Nueva York", cls: "s1", fit: true, points: ny.filter((r) => r.tir != null).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
         { name: "Ley Argentina", cls: "s2", fit: true, points: ar.filter((r) => r.tir != null).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
+        { name: "BOPREAL", cls: "s3", points: (arm.bopreal || []).filter((r) => r.tir != null && r.dur_mod != null && r.tir >= 3).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
         { name: "Hace 1 mes (punteada)", cls: "ghost", fit: true, nodots: true, nolabel: true, ghost: true, points: curvaAtras(ny, "dur_mod", "tir", 30 / 365) },
         { name: "", cls: "ghost", fit: true, nodots: true, nolabel: true, ghost: true, points: curvaAtras(ar, "dur_mod", "tir", 30 / 365) }],
         { xlabel: "Duration modificada (años)", ylabel: "TIR %", title: "Curva de bonos en dólares" })
@@ -830,9 +944,10 @@
         return [`${anios(x)} → ${anios(y)}`, n ? pct(n.fw, 1) : "—", a ? pct(a.fw, 1) : "—"]; }), [0])
       + `<div class="note">TIR anual que descuenta el mercado para cada tramo, calculada sobre la curva ajustada (la línea del gráfico), no bono contra bono, que salta mucho. Si las forwards largas son más bajas que la TIR corta, el mercado espera que el riesgo de crédito baje con el tiempo; si son más altas, que siga alto o empeore.</div>`, { src: "" }) : "";
     return `${rueda()}<div class="cols-split"><div class="view">${tablas}${panel("Ley local vs ley Nueva York", leyHtml, { meta: meta(D, "fichas_bonos") })}</div><div class="sticky">${grafico}${fwUsd}</div></div>
-      ${panel("BOPREAL", table(BH, bop.map(bRow)) + `<div class="note">Serie 1 (A a D): vencimiento 31/10/27. Serie 2028 (A8, B8): sin flujos cargados, se muestra solo el precio.</div>`, { meta: m })}
-      ${tablaOns(arm, m)}`;
+      ${panel("BOPREAL", table(BH, bop.map(bRow)) + `<div class="note">Serie 1 (A a D): vencimiento 31/10/27. Serie 4 (A8, B8, en el gráfico de la curva): 3% anual semestral, amortización íntegra el 31/10/28; la A8 tiene rescate anticipado a opción del tenedor desde el 30/04/28 (Com. "B" 12999 del BCRA).</div>`, { meta: m })}
+`;
   }
+  function viewOns() { const arm = blk(P, "ar_market") || {}; return `${rueda()}${tablaOns(arm, meta(P, "ar_market")) || `<div class="empty">Sin datos todavía.</div>`}`; }
 
   function viewArPesos() {
     const arm = blk(P, "ar_market") || {}, bc = blk(D, "ar_bcra") || {}, rem = blk(D, "rem") || {};
@@ -975,7 +1090,7 @@
         pg.map((r) => Object.assign(fila(r, [tk(r), r.nombre ? `<span class="na nom" title="${esc(r.nombre)}">${esc(nombreCorto(r.nombre))}</span>` : `<span class="na">—</span>`, fmt(r.precio, 2), chg(r.d), chg(r.m), chg(rel(r.m, mv.m)),
           montoTxt(r), volRel(r)]), { acc: r.ticker, cls: `${r.opero === false ? "sinop " : ""}clic` })), [1])
       + `<div class="note">Las ${pg.length || 15} acciones fuera del panel líder con más monto operado (promedio de las últimas 20 ruedas). Monto hoy en dólares CCL; Vol. rel.: hoy contra ese promedio. "vs. Merval": en el mes. La lista se actualiza sola cada día.</div>`, { meta: m, src: srcAcc });
-    return `${rueda()}${head}${panelT}<div class="cols-split">${genT}${adrs}</div>`;
+    return `${rueda()}${panelT}<div class="cols-split">${genT}${adrs}</div>`;
   }
 
   function viewEmpresas() {
@@ -1465,7 +1580,7 @@
     const add = (tk, nombre, tipo, abrir) => { const k = tipo + ":" + tk; if (!tk || visto.has(k)) return; visto.add(k); out.push({ tk, nombre: nombre || "", tipo, abrir }); };
     for (const r of arm.soberanos || []) add(r.ticker, `Bono en dólares · Ley ${r.ley === "NY" ? "NY" : "local"}`, "Bono USD", () => abrirFlujos(r.ticker));
     for (const r of arm.bopreal || []) add(r.ticker, "BOPREAL", "Bono USD", () => abrirFlujos(r.ticker));
-    for (const r of arm.ons || []) add(r.especie, r.nombre ? `ON de ${r.nombre}` : "Obligación negociable", "ON", () => { current = "ar_usd"; render(); setTimeout(() => { const el = [...document.querySelectorAll("section.panel h2")].find((h) => h.textContent.includes("Obligaciones")); if (el) el.scrollIntoView({ behavior: "smooth" }); }, 50); });
+    for (const r of arm.ons || []) add(r.especie, r.nombre ? `ON de ${r.nombre}` : "Obligación negociable", "ON", () => { ir("ons"); });
     for (const r of [...(arm.pesos_fija || []), ...(arm.cer_tamar || []), ...(arm.dolar_linked || [])]) add(r.ticker, `${r.tipo}${r.vto ? " · vto " + dmy(r.vto) : ""}`, "Pesos", () => abrirFlujos(r.ticker));
     for (const r of [...(arm.panel_lider || []), ...(arm.acciones || []), ...(arm.panel_general || [])]) add(r.ticker, nom[r.ticker] || r.nombre, "Acción AR", () => abrirAccion(r.ticker));
     for (const [adr, loc] of Object.entries(arm.adr_local || {})) add(adr, `ADR de ${nom[loc] || loc} (abre ${loc})`, "ADR", () => abrirAccion(loc));
@@ -1506,7 +1621,7 @@
     if (!e.target.closest(".buscar")) $("#buscar-res").hidden = true;
   });
 
-  const VIEWS = { resumen: viewResumen, eeuu: viewEEUU, ar_macro: viewArMacro, ar_usd: viewArUSD, ar_pesos: viewArPesos, ar_acciones: viewArAcciones,
+  const VIEWS = { ons: viewOns, resumen: viewResumen, eeuu: viewEEUU, ar_macro: viewArMacro, ar_usd: viewArUSD, ar_pesos: viewArPesos, ar_acciones: viewArAcciones,
     mercados: viewMercados, empresas: viewEmpresas, calendario: viewCalendario };
   let current = "resumen";
 
@@ -1594,9 +1709,9 @@
     // CEDEAR que apareció solo (empresa sin CEDEAR cargado cuyo ticker ya cotiza en BYMA)
     const cAuto = (blk(P, "ar_market") || {}).cedear_auto || {};
     for (const arr of Object.values(blk(P, "markets") || {})) for (const r of arr || []) if (!r.cedear && cAuto[r.id]) r.cedear = cAuto[r.id];
-    try { $("#view").innerHTML = VIEWS[current](); }
+    try { $("#view").innerHTML = subnav() + (KP[current] ? KP[current]() : "") + VIEWS[current](); plegarNotas($("#view")); }
     catch (e) { $("#view").innerHTML = `<div class="empty">Error al dibujar la pestaña: ${esc(e.message)}</div>`; console.error(e); }
-    document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.v === current));
+    document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.v === tabDe(current).k));
     const stale = [...Object.entries(P), ...Object.entries(D)].filter(([k, v]) => v && v.stale).map(([k]) => NOMBRES[k] || k);
     const prob = [...problemas(), ...revisar(), ...sospechosos()];
     $("#status").innerHTML = `<span>Precios ${hhmm(P.generated)}</span><span>Diario ${hhmm(D.generated)}</span>`
@@ -1641,12 +1756,17 @@
     const ti = e.target.closest("[data-ind]"); if (ti) abrirIndicador(ti.dataset.ind);
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#ficha").hidden = true; });
-  // atajos: 1 a 9 cambian de pestaña (salvo mientras se escribe en el buscador)
+  // atajos: 1 a 6 cambian de pestaña; ← y → cambian de subpestaña (salvo mientras se escribe en el buscador)
   document.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || /input|textarea/i.test(document.activeElement?.tagName || "")) return;
-    const n = +e.key; if (!n) return;
-    const b = document.querySelectorAll("nav.tabs button")[n - 1]; if (!b) return;
-    $("#ficha").hidden = true; b.click();
+    if (e.ctrlKey || e.metaKey || e.altKey || /input|textarea|select/i.test(document.activeElement?.tagName || "")) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (!$("#ficha").hidden) return;
+      const subs = tabDe(current).subs; if (subs.length < 2) return;
+      const i = subs.findIndex((x) => x[0] === current), j = (i + (e.key === "ArrowRight" ? 1 : -1) + subs.length) % subs.length;
+      e.preventDefault(); return ir(subs[j][0]);
+    }
+    const n = +e.key; if (!n || !TABS[n - 1]) return;
+    const t = TABS[n - 1]; ir(t.subs.find((x) => x[0] === ultSub[t.k])?.[0] || t.subs[0][0]);
   });
   document.addEventListener("click", (e) => {
     const b = e.target.closest(".alerta"); if (!b) return;
@@ -1668,11 +1788,13 @@
     render();
   });
   document.addEventListener("click", (e) => {
+    const sb = e.target.closest("nav.subtabs button"); if (sb) return ir(sb.dataset.sub);
     const b = e.target.closest("nav.tabs button"); if (!b) return;
-    current = b.dataset.v; try { history.replaceState(null, "", "#" + current); } catch {}
-    render();
+    const t = TABS.find((x) => x.k === b.dataset.v); if (!t) return;
+    ir(t.subs.find((x) => x[0] === ultSub[t.k])?.[0] || t.subs[0][0]);
   });
-  const h = location.hash.slice(1); if (VIEWS[h]) current = h;
+  window.addEventListener("hashchange", () => { const v = vistaDeHash(location.hash.slice(1)); if (v && v !== current) { current = v; render(); } });
+  { const v = vistaDeHash(location.hash.slice(1)); if (v) current = v; }
   load();
   setInterval(load, 5 * 60 * 1000);
 })();
