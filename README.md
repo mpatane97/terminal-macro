@@ -33,7 +33,9 @@ GitHub puede demorar las corridas programadas entre 5 y 30 minutos. Si el reposi
 
 - **Tablero de riesgo** (Resumen): 12 indicadores clave con su cambio del mes, dónde están dentro de su rango de 12 meses (percentil) y un mini gráfico de 6 meses. Abajo, lo que está en zona de alerta.
 - **Carry en pesos** (AR Pesos): tasa real esperada, devaluación implícita en el futuro y en la banda, y dólar de equilibrio de cada letra.
-- **Atajos**: teclas 1 a 9 para cambiar de pestaña, `/` para buscar, Esc para cerrar una ficha.
+- **Pestañas**: Resumen · Macro (Argentina, EE.UU.) · Renta fija (Dólares, Pesos, ONs) · Acciones (Argentina, Empresas) · Mundo · Calendario. Cada subpestaña tiene su dirección (por ejemplo `#renta/pesos`) y la terminal recuerda la última que abriste en cada pestaña.
+- **Atajos**: teclas 1 a 6 para cambiar de pestaña, ← y → para cambiar de subpestaña, `/` para buscar, Esc para cerrar una ficha.
+- **Foto diaria**: al final de cada corrida diaria (días hábiles) se guarda una fila con los datos clave en `history/historia_diaria.json` (rama `datos`), para tener historia propia de largo plazo.
 - **Curvas**: la línea punteada es la curva de hace 1 mes; las columnas "TIR 1 m" / "TEM 1 m" muestran el cambio en pb (en rojo si subió, es decir, si el precio cayó).
 - **Buscador** (arriba, o tecla `/`): escribí un ticker o un nombre (GD30, MELI, Galicia) y Enter abre su ficha.
 - **Fichas**: cualquier fila con `›` (bonos, letras, acciones, ADRs, empresas y "Qué se movió hoy") abre la ficha del activo.
