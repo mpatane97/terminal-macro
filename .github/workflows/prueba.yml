@@ -11,7 +11,7 @@ on:
 jobs:
   probar:
     runs-on: ubuntu-24.04   # fijo: "latest" pasa a Ubuntu 26 el 19/10/2026; se cambia a propósito, no solo
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -30,5 +30,11 @@ jobs:
           grep -q "errores: ninguno" salida.txt
       - name: La página no tiene errores de sintaxis
         run: node --check docs/app.js
+      - name: La página se dibuja sin errores (cada pestaña, en un navegador)
+        run: |
+          uv pip install --system playwright
+          python -m playwright install --with-deps chromium
+          python tests/ui_smoke.py
       - name: Los archivos de configuración son JSON válidos
         run: for f in config/*.json; do python -m json.tool "$f" > /dev/null || exit 1; done
+
