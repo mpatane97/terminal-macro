@@ -949,8 +949,8 @@ def earnings():
     if not FINNHUB_KEY:
         raise RuntimeError("falta FINNHUB_API_KEY")
     d = today_ar()
-    mega = [it["id"] for g in ("megacaps_eeuu", "megacaps_global", "empresas_seleccion") for it in CFG["mercados"].get(g, [])]
-    universe = set(CFG["earnings_top20"]) | set(CFG.get("watchlist", [])) | set(mega)
+    nombres = _empresas_calendario()
+    universe = set(nombres)
     # Finnhub recorta los pedidos por rango: se consulta empresa por empresa. Límite: 60 por minuto y 30 por
     # segundo; con menos de 50 empresas se piden en paralelo sin esperar (antes, 1 por segundo: ~45 s).
     from concurrent.futures import ThreadPoolExecutor
@@ -959,8 +959,8 @@ def earnings():
     def una(sym):
         for intento in range(2):
             try:
-                r = http_get("https://finnhub.io/api/v1/calendar/earnings",
-                             params={"symbol": sym, "from": d.isoformat(), "to": (d + timedelta(days=90)).isoformat(),
+                r = http_get("https://finnhub.io/api/v1/calendar/earnings",   # desde 2 semanas atrás: los recientes traen el EPS real
+                             params={"symbol": sym, "from": (d - timedelta(days=14)).isoformat(), "to": (d + timedelta(days=90)).isoformat(),
                                      "token": FINNHUB_KEY}, retries=0).get("earningsCalendar", [])
                 time.sleep(pausa)
                 return r
@@ -975,10 +975,85 @@ def earnings():
             filas += r
     js = {"earningsCalendar": filas}
     out = [{"fecha": r["date"], "ticker": r["symbol"], "hora": {"bmo": "antes de apertura", "amc": "después del cierre"}.get(r.get("hour"), r.get("hour")),
-            "eps_estimado": r.get("epsEstimate")}
+            "eps_estimado": r.get("epsEstimate"), "eps_real": r.get("epsActual"), "nombre": nombres.get(r.get("symbol")),
+            "grupo": "ADR argentino" if r.get("symbol") in CFG.get("calendario_adrs", []) else None,
+            "importante": r.get("symbol") in set(CFG.get("calendario_importantes", [])) | set(CFG.get("calendario_adrs", []))}
            for r in js.get("earningsCalendar", []) if r.get("symbol") in universe]
-    out.sort(key=lambda r: r["fecha"])
-    return out, "Finnhub (secundaria)"
+    vistos, unicos = set(), []
+    for r in out:   # Finnhub puede repetir una misma fila
+        if (r["ticker"], r["fecha"]) not in vistos:
+            vistos.add((r["ticker"], r["fecha"])); unicos.append(r)
+    unicos.sort(key=lambda r: r["fecha"])
+    return unicos, "Finnhub (secundaria)"
+
+
+def _empresas_calendario():
+    """Empresas del calendario de balances y dividendos: megacaps, tu selección y algunos ADRs argentinos.
+    {ticker: nombre}"""
+    out = {}
+    for g in ("megacaps_eeuu", "megacaps_global", "empresas_seleccion"):
+        for it in CFG["mercados"].get(g, []):
+            out[it["id"]] = it.get("nombre") or it["id"]
+    nom_adr = {it["id"]: it.get("nombre") for it in CFG["mercados"].get("adrs", [])}
+    for t in CFG.get("calendario_adrs", []):
+        out[t] = nom_adr.get(t) or t
+    return out
+
+
+def dividendos():
+    """Próximos dividendos (y los de las últimas 2 semanas) de las empresas del calendario, desde Yahoo:
+    fecha de corte (ex-dividendo), fecha de pago, monto (el último pagado, que es la referencia habitual) y rendimiento anual."""
+    import yfinance as yf
+    from concurrent.futures import ThreadPoolExecutor
+    hoy = today_ar()
+    yahoo = {}
+    for g in ("megacaps_eeuu", "megacaps_global", "empresas_seleccion", "adrs"):
+        for it in CFG["mercados"].get(g, []):
+            yahoo[it["id"]] = it.get("yahoo") or it["id"]
+    nombres = _empresas_calendario()
+
+    def fecha(v):
+        if v is None:
+            return None
+        if isinstance(v, (list, tuple)):
+            v = v[0] if v else None
+        try:
+            return v.date() if hasattr(v, "date") and callable(v.date) else date.fromisoformat(str(v)[:10])
+        except Exception:  # noqa: BLE001
+            return None
+
+    def una(t):
+        tk = yf.Ticker(yahoo.get(t, t))
+        cal = tk.calendar or {}
+        ex = fecha(cal.get("Ex-Dividend Date"))
+        if not ex or not (hoy - timedelta(days=14) <= ex <= hoy + timedelta(days=75)):
+            return None
+        div = tk.dividends
+        ult, anual = None, None
+        if div is not None and len(div):
+            ult = float(div.iloc[-1])
+            desde = div.index[-1] - timedelta(days=365)
+            anual = float(div[div.index > desde].sum())
+        try:
+            precio = float(tk.fast_info.last_price)
+        except Exception:  # noqa: BLE001
+            precio = None
+        fp = fecha(cal.get("Dividend Date"))
+        return {"ticker": t, "nombre": nombres.get(t), "fecha_corte": ex.isoformat(), "fecha_pago": fp.isoformat() if fp else None, "monto": ult,
+                "rendimiento": anual / precio * 100 if anual and precio else None,
+                "grupo": "ADR argentino" if t in CFG.get("calendario_adrs", []) else None,
+                "importante": t in set(CFG.get("calendario_importantes", [])) | set(CFG.get("calendario_adrs", []))}
+
+    def segura(t):
+        try:
+            return una(t)
+        except Exception as e:  # noqa: BLE001
+            log.warning("dividendos %s: %s", t, e)
+            return None
+    with ThreadPoolExecutor(6) as ex:
+        out = [r for r in ex.map(segura, sorted(nombres)) if r]
+    out.sort(key=lambda r: r["fecha_corte"])
+    return out, "Yahoo Finance (yfinance)"
 
 
 def feriados_block():
@@ -1667,6 +1742,7 @@ if __name__ == "__main__":
         "fichas_acciones": fichas_acciones,
         "fichas_bonos": fichas_bonos,
         "earnings": earnings,
+        "dividendos": dividendos,
         "ar_backfill": ar_backfill,
         "calendar_ar": calendar_ar,
         "lecaps_auto": lecaps_auto,
