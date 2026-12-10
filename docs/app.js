@@ -924,9 +924,32 @@
   }
 
   // Tabla estilo bonistas para bonos en dólares
-  const BH = ["Ticker", "Precio", "Dif", "TIR", `<span title="Cambio de la TIR en el último mes, en pb. Rojo: subió (el precio cayó)">TIR 1 m</span>`, `<span title="TIR del bono menos la de sus vecinos de duration, en pb. Positivo: rinde más (barato)">vs curva</span>`, "MD", "Vol (M)", "Paridad", "VT", "Próx. pago", "Días vto."];
-  const bRow = (r) => fila(r, [tk(r), fmt(r.usd, 2), chg(r.d), pct(r.tir, 1), dTasa(r.tir, (atras()[r.ticker] || {}).m), vcCell(r._vc), fmt(r.dur_mod, 2), fmt(r.vol, 1), pct(r.paridad, 1), fmt(r.vt, 2),
-    r.dias_prox != null ? `${r.dias_prox} d<span class="sub">${fmt(r.monto_prox, 2)}</span>` : "—", r.dias_vto ?? "—"]);
+  /* ---------- Columnas a elección: cada tabla tiene columnas fijas y opcionales; la elección queda guardada ---------- */
+  let COLS = {};
+  try { COLS = JSON.parse(localStorage.getItem("cols") || "{}") || {}; } catch {}
+  // id: nombre de la elección (tablas que comparten columnas usan el mismo); fijas: [{h, f}]; opc: [{k, h, n, f, def}]
+  function columnas(id, fijas, opc) {
+    const sel = COLS[id] || opc.filter((o) => o.def).map((o) => o.k);
+    const usadas = [...fijas, ...opc.filter((o) => sel.includes(o.k))];
+    const boton = `<details class="cols-sel"><summary>Columnas ▾</summary><div class="cols-menu"><b>Siempre visibles</b><span class="na">${fijas.map((c) => c.n || c.h).join(", ")}</span><b>Opcionales</b>
+      ${opc.map((o) => `<label><input type="checkbox" data-colid="${id}" data-colk="${o.k}" ${sel.includes(o.k) ? "checked" : ""}>${esc(o.n || o.h)}</label>`).join("")}</div></details>`;
+    return { head: usadas.map((c) => c.h), row: (r) => usadas.map((c) => c.f(r)), boton };
+  }
+  // Treasury interpolado a una duration (para el spread de cada bono contra EE.UU.)
+  const ustA = (x) => { const pl = { "3m": 0.25, "2y": 2, "5y": 5, "10y": 10, "30y": 30 }, c = ((blk(D, "treasuries") || {}).curva || []).map((r) => [pl[r.plazo], r.tasa]).filter((p) => p[0] != null && p[1] != null).sort((a, b) => a[0] - b[0]);
+    if (!c.length || x == null) return null; if (x <= c[0][0]) return c[0][1]; for (let i = 0; i < c.length - 1; i++) if (x <= c[i + 1][0]) return c[i][1] + (c[i + 1][1] - c[i][1]) * (x - c[i][0]) / (c[i + 1][0] - c[i][0]); return c[c.length - 1][1]; };
+  const COLS_BONOS = () => columnas("bonos",
+    [{ h: "Ticker", f: tk }, { h: "Precio", f: (r) => fmt(r.usd, 2) }, { h: "Dif", n: "Día", f: (r) => chg(r.d) }, { h: "TIR", f: (r) => pct(r.tir, 1) },
+     { h: `<span title="TIR del bono menos la de sus vecinos de duration, en pb. Positivo: rinde más (barato)">vs curva</span>`, n: "vs curva", f: (r) => vcCell(r._vc) },
+     { h: "MD", f: (r) => fmt(r.dur_mod, 2) }, { h: "Próx. pago", f: (r) => (r.dias_prox != null ? `${r.dias_prox} d<span class="sub">${fmt(r.monto_prox, 2)}</span>` : "—") }],
+    [{ k: "tir1m", def: true, h: `<span title="Cambio de la TIR en el último mes, en pb. Rojo: subió (el precio cayó)">TIR 1 m</span>`, n: "Cambio de TIR en el mes", f: (r) => dTasa(r.tir, (atras()[r.ticker] || {}).m) },
+     { k: "ust", h: `<span title="TIR del bono menos la del Treasury de igual plazo (interpolado), en pb: el riesgo país de cada bono">vs UST</span>`, n: "Spread contra el Treasury", f: (r) => { const u = ustA(r.dur_mod); return r.tir != null && u != null ? `${fmt((r.tir - u) * 100, 0)} pb` : "—"; } },
+     { k: "rc", h: `<span title="Cupón anual vigente sobre el precio: lo que paga en efectivo por año">Rend. corr.</span>`, n: "Rendimiento corriente", f: (r) => { const c = (r.cond || {}).cupon; return c != null && r.usd ? pct(c / r.usd * 100, 1) : "—"; } },
+     { k: "cupon", h: "Cupón", n: "Cupón vigente", f: (r) => { const c = (r.cond || {}).cupon; return c != null ? pct(c, 3) : "—"; } },
+     { k: "anio", h: `<span title="Variación del precio en el año (sin contar cupones)">Precio año</span>`, n: "Variación del precio en el año", f: (r) => chg(r.y) },
+     { k: "vol", h: "Vol (M)", n: "Volumen", f: (r) => fmt(r.vol, 1) }, { k: "par", h: "Paridad", n: "Paridad", f: (r) => pct(r.paridad, 1) },
+     { k: "vt", h: "VT", n: "Valor técnico", f: (r) => fmt(r.vt, 2) }, { k: "dvto", h: "Días vto.", n: "Días al vencimiento", f: (r) => r.dias_vto ?? "—" }]);
+  const tablaBonos = (rows) => { const c = COLS_BONOS(); return `<div class="tabla-barra">${c.boton}</div>` + table(c.head, rows.map((r) => fila(r, c.row(r)))); };
 
   // Obligaciones negociables más operadas (la lista se arma cada día con el monto promedio de 20 ruedas)
   // TIR de la curva soberana ley NY (ajuste logarítmico) a una duration dada: referencia para el spread de las ONs
@@ -970,8 +993,8 @@
     const ny = byMd(sob.filter((r) => r.ley === "NY")), ar = byMd(sob.filter((r) => r.ley === "Local"));
     for (const g of [ny, ar]) { const v = vsCurva(g, "dur_mod", "tir", 0.08); for (const r of g) r._vc = v[r.ticker]; }
     const m = meta(P, "ar_market");
-    const tablas = panel("Bonos USD · Ley Nueva York", table(BH, ny.map(bRow)), { lead: true, meta: m })
-      + panel("Bonos USD · Ley Argentina", table(BH, ar.map(bRow)), { meta: m });
+    const tablas = panel("Bonos USD · Ley Nueva York", tablaBonos(ny), { lead: true, meta: m })
+      + panel("Bonos USD · Ley Argentina", tablaBonos(ar), { meta: m });
     const grafico = panel("Curva en dólares MEP", curve([
         { name: "Ley Nueva York", cls: "s1", fit: true, points: ny.filter((r) => r.tir != null).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
         { name: "Ley Argentina", cls: "s2", fit: true, points: ar.filter((r) => r.tir != null).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
@@ -992,7 +1015,7 @@
         return [`${anios(x)} → ${anios(y)}`, n ? pct(n.fw, 1) : "—", a ? pct(a.fw, 1) : "—"]; }), [0])
       + `<div class="note">TIR anual que descuenta el mercado para cada tramo, calculada sobre la curva ajustada (la línea del gráfico), no bono contra bono, que salta mucho. Si las forwards largas son más bajas que la TIR corta, el mercado espera que el riesgo de crédito baje con el tiempo; si son más altas, que siga alto o empeore.</div>`, { src: "" }) : "";
     return `${rueda()}<div class="cols-split"><div class="view">${tablas}${panel("Ley local vs ley Nueva York", leyHtml, { meta: meta(D, "fichas_bonos") })}</div><div class="sticky">${grafico}${fwUsd}</div></div>
-      ${panel("BOPREAL", table(BH, bop.map(bRow)) + `<div class="note">Serie 1 (A a D): vencimiento 31/10/27. Serie 4 (A8, B8, en el gráfico de la curva): 3% anual semestral, amortización íntegra el 31/10/28; la A8 tiene rescate anticipado a opción del tenedor desde el 30/04/28 (Com. "B" 12999 del BCRA).</div>`, { meta: m })}
+      ${panel("BOPREAL", tablaBonos(bop) + `<div class="note">Serie 1 (A a D): vencimiento 31/10/27. Serie 4 (A8, B8, en el gráfico de la curva): 3% anual semestral, amortización íntegra el 31/10/28; la A8 tiene rescate anticipado a opción del tenedor desde el 30/04/28 (Com. "B" 12999 del BCRA).</div>`, { meta: m })}
 `;
   }
   function viewOns() { const arm = blk(P, "ar_market") || {}; return `${rueda()}${tablaOns(arm, meta(P, "ar_market")) || `<div class="empty">Sin datos todavía.</div>`}`; }
@@ -1932,6 +1955,13 @@
       box.hidden = false;
     }
     else box.hidden = true;
+  });
+  document.addEventListener("change", (e) => {
+    const c = e.target.closest("input[data-colid]"); if (!c) return;
+    const id = c.dataset.colid, menu = c.closest(".cols-menu");
+    COLS[id] = [...menu.querySelectorAll("input[data-colk]:checked")].map((x) => x.dataset.colk);
+    try { localStorage.setItem("cols", JSON.stringify(COLS)); } catch {}
+    render();
   });
   const guardarCal = () => { try { localStorage.setItem("calVista", calVista); localStorage.setItem("calImp", calImp ? "1" : "0"); } catch {} };
   document.addEventListener("click", (e) => {
