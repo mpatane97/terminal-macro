@@ -31,6 +31,13 @@
     : `<div class="empty">Sin datos todavía.</div>`;
   const byId = (arr, id) => (arr || []).find((x) => x.id === id) || {};
 
+  // errores aislados: si un bloque falla, en su lugar aparece un aviso y el resto de la pestaña se dibuja igual
+  const ERR_UI = []; window.__errUI = ERR_UI;
+  const errCaja = (nombre, e) => { ERR_UI.push(`${nombre}: ${(e && e.message) || e}`); console.error(nombre, e);
+    return `<div class="empty err-ui">No se pudo dibujar ${esc(nombre)} (${esc((e && e.message) || e)}). El resto sigue funcionando.</div>`; };
+  const seguro = (nombre, fn, alt) => { try { return fn(); } catch (e) { const h = errCaja(nombre, e); return alt ? alt(h) : h; } };
+  const envolver = (nombre, f, alt) => (...a) => seguro(nombre, () => f(...a), alt);
+
   // filas de precio: nombre, último, variaciones elegidas
   // inv: subir es mala señal (volatilidad), la suba va en rojo
   const priceRows = (items, cols, inv) => (items || []).map((i) => [
@@ -540,10 +547,14 @@
       <div class="ctx-leg"><span><b>${fav.length}</b> a favor</span><span><b>${neu}</b> neutrales</span><span><b>${des.length}</b> en contra</span></div>
       <p>${alertas.length ? `<b>A vigilar:</b> ${esc(alertas.join("; "))}.` : "Ningún indicador en zona de alerta."}</p></section>`;
     // tarjetas: valor, cambio del mes, dónde está en su año y los últimos 6 meses
-    const tarjetas = `<div class="ind-grid">${F.map((x) => `<div class="ind-card${x.id ? " clic" : ""}"${x.id ? ` data-ind="${x.id}" title="Ver interpretación"` : ""}>
+    const PRIM = ["brecha", "dist_techo", "reservas", "compras", "tasa_real"];
+    const tarjeta = (x) => `<div class="ind-card${x.id ? " clic" : ""}"${x.id ? ` data-ind="${x.id}" title="Ver interpretación"` : ""}>
         <div class="ind-n">${esc(x.nombre)}${x.nota ? `<span class="sub">${x.nota}</span>` : ""}</div>
         <div class="ind-v">${x.valor}</div>
-        <div class="ind-pie"><span>${x.cambio || ""}${x.p != null || x.serie ? ` <span class="na">${x.serie ? "en el mes" : ""}</span>` : ""}${x.p != null ? `<span class="na ind-p" title="Dónde está hoy dentro de los últimos 12 meses (0 = mínimo, 100 = máximo)">percentil ${fmt(x.p, 0)}</span>` : ""}</span>${spark(x.serie, x.dir === "malo")}</div></div>`).join("")}</div>
+        <div class="ind-pie"><span>${x.cambio || ""}${x.p != null || x.serie ? ` <span class="na">${x.serie ? "en el mes" : ""}</span>` : ""}${x.p != null ? `<span class="na ind-p" title="Dónde está hoy dentro de los últimos 12 meses (0 = mínimo, 100 = máximo)">percentil ${fmt(x.p, 0)}</span>` : ""}</span>${spark(x.serie, x.dir === "malo")}</div></div>`;
+    // dos niveles: lo local (pesa más en el balance) arriba y más grande; el contexto global abajo y más chico. El riesgo país está en el encabezado.
+    const tarjetas = `<h3 class="niv">Argentina <span class="na">· pesan más en el balance</span></h3><div class="ind-grid prim">${F.filter((x) => PRIM.includes(x.id)).map(tarjeta).join("")}</div>
+      <h3 class="niv">Contexto global</h3><div class="ind-grid sec">${F.filter((x) => !PRIM.includes(x.id) && x.id !== "rp").map(tarjeta).join("")}</div>
       <div class="note">Rojo: movimiento desfavorable para activos argentinos. Tocá una tarjeta para ver qué es, cómo leerlo hoy y qué favorece o presiona.</div>`;
     return { ctx, tarjetas, balance };
   }
@@ -579,15 +590,17 @@
       Argentina: IPC ${esc(ip.periodo || "")} ${fmt(ip.mensual, 1)}% m/m (${fmt(ip.interanual, 1)}% i.a.) · REM 12 meses ${fmt(bc.rem_12m?.valor, 1)}% · TAMAR ${fmt(bc.tamar?.valor, 2)}%. Tasas: en rojo cuando suben (el precio de los bonos cae).</div></div></section>`;
 
     // seis números clave arriba, al lado del contexto
-    const big = (n, v, d, suf, inv) => `<div class="kpi-big"><span class="n">${esc(n)}</span><b>${v}</b><span>${d == null ? "" : (inv ? chgInv : chg)(d, suf === " pb" ? 0 : 2, suf || "%")} <span class="na">hoy</span></span></div>`;
+    const big = (n, v, d, suf, inv, extra, ind) => `<div class="kpi-big${ind ? " clic" : ""}"${ind ? ` data-ind="${ind}" title="Ver interpretación"` : ""}><span class="n">${esc(n)}</span><b>${v}</b><span>${d == null ? "" : (inv ? chgInv : chg)(d, suf === " pb" ? 0 : 2, suf || "%")} <span class="na">hoy</span>${extra || ""}</span></div>`;
+    const rc = rp.ctx || {};
+    const rpExtra = `${rc.d_mes != null ? ` · ${chgInv(rc.d_mes, 0, " pb")} <span class="na">mes</span>` : ""}${rc.pctl12 != null ? ` · <span class="na">percentil ${fmt(rc.pctl12, 0)}</span>` : ""}`;
     const mvR = all.find((x) => x.id === "MERVAL") || {}, spR = all.find((x) => x.id === "SPX") || {}, vxR = all.find((x) => x.id === "VIX") || {};
     const tb = tableroRiesgo();
     const hero = `<div class="hero">${tb.ctx}<div class="kpi-grid">
-      ${big("Riesgo país", `${fmt(rp.last, 0)} pb`, rp.d_pb, " pb", true)}${big("CCL", fmt(byId(cot, "contadoconliqui").venta, 2), byId(cot, "contadoconliqui").d)}
+      ${big("Riesgo país", `${fmt(rp.last, 0)} pb`, rp.d_pb, " pb", true, rpExtra, "rp")}${big("CCL", fmt(byId(cot, "contadoconliqui").venta, 2), byId(cot, "contadoconliqui").d)}
       ${big("MSCI Merval", fmt(mvR.last, 0), mvR.d)}${big("S&P 500", fmt(spR.last, 0), spR.d)}
       ${big("Treasury 10 años", pct(t["10y"]?.tasa, 2), t["10y"]?.d_pb, " pb", true)}${big("VIX", fmt(vxR.last, 2), vxR.d, "%", true)}</div></div>`;
-    return `${hero}<section class="panel lead"><h2><span>Tablero de riesgo</span></h2><div class="body">${tb.tarjetas}</div></section>${franja}
-      ${movers()}<div class="cols-2">${panel("Próximos eventos", eventsList(upcoming().slice(0, 5)), { src: "" })}${panel("Titulares", newsList(mergedNews().slice(0, 5)), { meta: meta(P, "news") })}</div>`;
+    return `${hero}${franjaHoy()}<section class="panel lead"><h2><span>Tablero de riesgo</span></h2><div class="body">${tb.tarjetas}</div></section>
+      ${movers()}<div class="cols-2">${panel("Próximos eventos", eventsList(upcoming().slice(0, 5)), { src: "" })}${panel("Titulares", newsList(mergedNews().slice(0, 5)), { meta: meta(P, "news") })}</div>${franja}`;
   }
 
   const chip = (estado, txt) => `<span class="chip ${estado}">${txt}</span>`;
@@ -1152,6 +1165,16 @@
     for (const r of ((blk(D, "calendar_intl") || {}).especiales || [])) ev.push({ t: `${r.fecha}T${r.hora || "00:00"}:00-03:00`, txt: `${r.pais ? r.pais + " · " : ""}${r.evento}`, imp: "High" });
     return ev.filter((e) => new Date(e.t) >= (() => { const t0 = new Date(); t0.setHours(0, 0, 0, 0); return t0; })()).sort((a, b) => (new Date(a.t) - new Date(b.t)));
   }
+  // eventos del día (o del próximo día con eventos), debajo del encabezado del Resumen
+  function franjaHoy() {
+    const tz = "America/Argentina/Buenos_Aires", dia = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: tz });
+    const hora = (t) => { const h = new Date(t).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }); return h === "00:00" ? "" : h; };
+    const ev = upcoming(), hoy0 = dia(Date.now());
+    let lista = ev.filter((e) => dia(e.t) === hoy0), tit = "Hoy";
+    if (!lista.length && ev.length) { const d0 = dia(ev[0].t); lista = ev.filter((e) => dia(e.t) === d0); tit = `Próximo · ${dmy(d0)}`; }
+    if (!lista.length) return "";
+    return `<div class="hoy clic" data-ir="calendario" title="Ver el calendario"><b>${tit}</b>${lista.slice(0, 8).map((e) => `<span class="imp-${esc(e.imp)}">${hora(e.t) ? `<i>${hora(e.t)}</i>` : ""}${esc(e.txt)}</span>`).join("")}${lista.length > 8 ? `<span class="na">y ${lista.length - 8} más</span>` : ""}</div>`;
+  }
   function eventsList(ev) {
     return ev.length ? `<ul class="events">${ev.map((e) => `<li><span class="t">${hhmm(e.t)}</span><span class="imp-${esc(e.imp)}">${esc(e.txt)}</span></li>`).join("")}</ul>` : `<div class="empty">Sin eventos cargados.</div>`;
   }
@@ -1621,6 +1644,14 @@
     if (!e.target.closest(".buscar")) $("#buscar-res").hidden = true;
   });
 
+  // cada bloque que se arma por separado queda aislado: si falla, no tira abajo la pestaña
+  movers = envolver("Qué se movió hoy", movers); sorpresasUS = envolver("la sorpresa de los datos", sorpresasUS); tablaOns = envolver("las obligaciones negociables", tablaOns);
+  agenda = envolver("el calendario", agenda); bolsas = envolver("el estado de las bolsas", bolsas); eventsList = envolver("los eventos", eventsList); newsList = envolver("los titulares", newsList);
+  curve = envolver("el gráfico", curve); curvaDoble = envolver("el gráfico", curvaDoble); serieTiempo = envolver("el gráfico", serieTiempo); spark = envolver("el minigráfico", spark, () => "");
+  lecturaEEUU = envolver("la lectura del momento", lecturaEEUU, (h) => ({ lect: h, real: "", mvf: "" }));
+  tableroRiesgo = envolver("el tablero de riesgo", tableroRiesgo, (h) => ({ ctx: h, tarjetas: h, balance: "" }));
+  carryPesos = envolver("el carry en pesos", carryPesos, () => ({ rows: [], ref: null, distTecho: null }));
+  fedOutlook = envolver("las probabilidades de la Fed", fedOutlook, () => null); franjaHoy = envolver("los eventos de hoy", franjaHoy, () => "");
   const VIEWS = { ons: viewOns, resumen: viewResumen, eeuu: viewEEUU, ar_macro: viewArMacro, ar_usd: viewArUSD, ar_pesos: viewArPesos, ar_acciones: viewArAcciones,
     mercados: viewMercados, empresas: viewEmpresas, calendario: viewCalendario };
   let current = "resumen";
@@ -1709,8 +1740,11 @@
     // CEDEAR que apareció solo (empresa sin CEDEAR cargado cuyo ticker ya cotiza en BYMA)
     const cAuto = (blk(P, "ar_market") || {}).cedear_auto || {};
     for (const arr of Object.values(blk(P, "markets") || {})) for (const r of arr || []) if (!r.cedear && cAuto[r.id]) r.cedear = cAuto[r.id];
-    try { $("#view").innerHTML = subnav() + (KP[current] ? KP[current]() : "") + VIEWS[current](); plegarNotas($("#view")); }
-    catch (e) { $("#view").innerHTML = `<div class="empty">Error al dibujar la pestaña: ${esc(e.message)}</div>`; console.error(e); }
+    ERR_UI.length = 0;
+    const est = guardarEstado();
+    $("#view").innerHTML = seguro("las subpestañas", subnav) + seguro("los números clave", () => (KP[current] ? KP[current]() : "")) + seguro("la pestaña", VIEWS[current]);
+    seguro("las notas", () => plegarNotas($("#view")));
+    restaurarEstado(est);
     document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.v === tabDe(current).k));
     const stale = [...Object.entries(P), ...Object.entries(D)].filter(([k, v]) => v && v.stale).map(([k]) => NOMBRES[k] || k);
     const prob = [...problemas(), ...revisar(), ...sospechosos()];
@@ -1725,18 +1759,24 @@
     const owner = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
     RAW = owner && repo && location.hostname.endsWith("github.io") ? `https://raw.githubusercontent.com/${owner}/${repo}/datos/` : null;
     const bust = `?t=${Date.now()}`;
-    const getJ = (u) => fetch(u + bust).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const get = async (f) => (RAW && (await getJ(RAW + f))) || (await getJ("data/" + f)) || {};
-    [P, D] = await Promise.all([get("prices.json"), get("daily.json")]);
-    render();
+    // cada descarga tiene un tiempo máximo y un reintento; si falla todo, se siguen mostrando los últimos datos
+    const getJ = (u, ms = 15000) => { const c = new AbortController(), tm = setTimeout(() => c.abort(), ms);
+      return fetch(u, { signal: c.signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null).finally(() => clearTimeout(tm)); };
+    const get = async (f) => (RAW && ((await getJ(RAW + f + bust)) || (await getJ(RAW + f + bust + "&r=1")))) || (await getJ("data/" + f + bust)) || null;
+    ultimaCarga = Date.now();
+    const pP = get("prices.json"), pD = get("daily.json");
+    const p = await pP; if (p) P = p;
+    if (!dibujado) { dibujado = true; render(); }   // primera vez: se dibuja apenas llegan los precios
+    const d = await pD; if (d) D = d;
+    const f = `${P.generated}|${D.generated}|${Math.floor(Date.now() / 9e5)}`;   // sin datos nuevos, solo se redibuja cada 15 min (hora, rueda abierta)
+    if (f !== firma) { firma = f; render(); }
   }
+  let dibujado = false, firma = "", ultimaCarga = 0;
 
-  // ordenar tablas al hacer clic en el encabezado
+  // ordenar tablas al hacer clic en el encabezado; el orden de las tablas de cada pestaña queda guardado
   const parseCell = (t) => { const s = t.replace(/\s.*$/, "").replace(/\./g, "").replace(",", ".").replace(/[^\d.+-]/g, ""); const n = parseFloat(s); return Number.isNaN(n) ? t : n; };
-  document.addEventListener("click", (e) => {
-    const th = e.target.closest("thead th"); if (!th) return;
-    const table_ = th.closest("table"), idx = [...th.parentNode.children].indexOf(th), tb = table_.tBodies[0];
-    const dir = th.dataset.dir === "asc" ? "desc" : "asc";
+  function ordenar(table_, idx, dir) {
+    const tb = table_.tBodies[0], th = table_.tHead && table_.tHead.rows[0] && table_.tHead.rows[0].cells[idx]; if (!tb || !th) return;
     table_.querySelectorAll("th").forEach((x) => { delete x.dataset.dir; });
     th.dataset.dir = dir;
     const rows = [...tb.rows].sort((a, b) => {
@@ -1745,7 +1785,31 @@
       return dir === "asc" ? r : -r;
     });
     rows.forEach((r) => tb.appendChild(r));
+  }
+  let ORDEN = {};
+  try { ORDEN = JSON.parse(localStorage.getItem("orden") || "{}") || {}; } catch {}
+  document.addEventListener("click", (e) => {
+    const th = e.target.closest("thead th"); if (!th) return;
+    const table_ = th.closest("table"), idx = [...th.parentNode.children].indexOf(th);
+    const dir = th.dataset.dir === "asc" ? "desc" : "asc";
+    ordenar(table_, idx, dir);
+    if (table_.closest("#view")) {
+      ORDEN[`${current}:${[...$("#view").querySelectorAll("table")].indexOf(table_)}`] = [idx, dir];
+      try { localStorage.setItem("orden", JSON.stringify(ORDEN)); } catch {}
+    }
   });
+  // al actualizar los datos (cada 5 minutos) se conservan la posición, las notas abiertas y el orden de las tablas
+  function guardarEstado() {
+    const v = $("#view"); if (!v || v.dataset.vista !== current) return null;
+    return { y: window.scrollY, abiertos: [...v.querySelectorAll("details")].map((d) => d.open) };
+  }
+  function restaurarEstado(e) {
+    const v = $("#view"); v.dataset.vista = current;
+    v.querySelectorAll("table").forEach((t, i) => { const o = ORDEN[`${current}:${i}`]; if (o) seguro("el orden de la tabla", () => ordenar(t, o[0], o[1])); });
+    if (!e) return;
+    v.querySelectorAll("details").forEach((d, i) => { if (e.abiertos[i]) d.open = true; });
+    window.scrollTo(0, e.y);
+  }
   document.addEventListener("click", (e) => {
     const box = $("#ficha");
     if (!box.hidden && (e.target.closest(".cerrar") || e.target === box)) { box.hidden = true; return; }
@@ -1789,6 +1853,7 @@
   });
   document.addEventListener("click", (e) => {
     const sb = e.target.closest("nav.subtabs button"); if (sb) return ir(sb.dataset.sub);
+    const di = e.target.closest("[data-ir]"); if (di && !e.target.closest("a")) return ir(di.dataset.ir);
     const b = e.target.closest("nav.tabs button"); if (!b) return;
     const t = TABS.find((x) => x.k === b.dataset.v); if (!t) return;
     ir(t.subs.find((x) => x[0] === ultSub[t.k])?.[0] || t.subs[0][0]);
@@ -1796,5 +1861,7 @@
   window.addEventListener("hashchange", () => { const v = vistaDeHash(location.hash.slice(1)); if (v && v !== current) { current = v; render(); } });
   { const v = vistaDeHash(location.hash.slice(1)); if (v) current = v; }
   load();
-  setInterval(load, 5 * 60 * 1000);
+  // cada 5 minutos, solo si la pestaña del navegador está a la vista; al volver a ella, si pasaron más de 5 minutos
+  setInterval(() => { if (!document.hidden) load(); }, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - ultimaCarga > 5 * 60 * 1000) load(); });
 })();

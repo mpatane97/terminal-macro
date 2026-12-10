@@ -350,3 +350,19 @@ details.nota-pleg summary::-webkit-details-marker { display: none; }
 details.nota-pleg summary:hover { color: var(--accent); }
 details.nota-pleg[open] summary { color: var(--accent); margin-bottom: 4px; }
 details.nota-pleg > div { color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* ---------- Resumen: eventos de hoy y tablero en dos niveles ---------- */
+.hoy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 10px 16px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 12px; font-size: 13px; cursor: pointer; }
+.hoy:hover { border-color: var(--accent); }
+.hoy > b { color: var(--accent); font-weight: 600; margin-right: 4px; }
+.hoy i { font-style: normal; color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+h3.niv { margin: 10px 16px 0; font-size: 12px; font-weight: 600; }
+.ind-grid.prim { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ind-grid.sec { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.ind-grid.sec .ind-card { padding: 9px 12px; }
+.ind-grid.sec .ind-v { font-size: 16px; }
+.ind-grid.sec .ind-card svg.spark { width: 64px; height: 18px; }
+@media (max-width: 1200px) { .ind-grid.prim, .ind-grid.sec { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .ind-grid.prim, .ind-grid.sec { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi-big.clic { cursor: pointer; } .kpi-big.clic:hover { border-color: var(--accent); }
+.err-ui { color: var(--warn); }
