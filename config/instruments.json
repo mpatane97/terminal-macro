@@ -1038,5 +1038,25 @@
       ]
     }
   },
-  "_bancos_hora_nota": "Hora de Argentina aproximada del anuncio."
+  "_bancos_hora_nota": "Hora de Argentina aproximada del anuncio.",
+  "_calendario_adrs_nota": "ADRs argentinos que suman sus balances y dividendos al calendario (además de megacaps y tu selección).",
+  "calendario_adrs": [
+    "YPF",
+    "GGAL",
+    "VIST",
+    "PAM",
+    "BMA"
+  ],
+  "calendario_importantes": [
+    "NVDA",
+    "MSFT",
+    "AAPL",
+    "GOOGL",
+    "AMZN",
+    "META",
+    "AVGO",
+    "TSLA",
+    "BRK.B",
+    "JPM"
+  ]
 }
