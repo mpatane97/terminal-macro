@@ -823,6 +823,9 @@
       const sub = ons.filter((r) => r.d > 0.0001).length, baj = ons.filter((r) => r.d < -0.0001).length;
       return kpis([K("Monto operado hoy", `US$ ${fmt(tot / 1e6, 1)} M`, prom ? `<span class="${tot / prom >= 2 ? "volalto" : "na"}">${fmt(tot / prom, 1)}× el promedio</span>` : "", `Suma de las ${ons.length} ONs de la tabla, en dólares MEP.`),
         top ? K("La más operada hoy", esc(top.especie), `<span class="na">${esc(nombreCorto(top.nombre || ""))} · US$ ${fmt(hoy(top) / 1e6, 1)} M</span>`) : "",
+        (() => { const fs = curvaSob(), sp = ons.map((r) => spreadOn(r, fs)).filter((v) => v != null).sort((a, b) => a - b), tirs = ons.map((r) => r.tir).filter((v) => v != null).sort((a, b) => a - b);
+          const med = (v) => v[Math.floor(v.length / 2)];
+          return tirs.length ? K("TIR mediana", pct(med(tirs), 1), sp.length ? `<span class="na">${med(sp) > 0 ? "+" : ""}${fmt(med(sp), 0)} pb vs soberano</span>` : "", "Mediana de las ONs con flujo cargado; el spread, contra la curva soberana ley NY a igual duration.") : ""; })(),
         K("Suben / bajan hoy", `${sub} / ${baj}`, `<span class="na">de ${ons.length}</span>`), K("Dólar MEP", fmt(mep.venta, 2), enHoy(chg(mep.d)))]);
     },
     ar_acciones() {
@@ -916,6 +919,14 @@
     r.dias_prox != null ? `${r.dias_prox} d<span class="sub">${fmt(r.monto_prox, 2)}</span>` : "—", r.dias_vto ?? "—"]);
 
   // Obligaciones negociables más operadas (la lista se arma cada día con el monto promedio de 20 ruedas)
+  // TIR de la curva soberana ley NY (ajuste logarítmico) a una duration dada: referencia para el spread de las ONs
+  function curvaSob() {
+    const ny = ((blk(P, "ar_market") || {}).soberanos || []).filter((r) => r.ley === "NY" && r.tir != null && r.dur_mod != null).sort((a, b) => a.dur_mod - b.dur_mod);
+    const aj = ajusteLog(ny.map((r) => ({ x: r.dur_mod, y: r.tir }))); if (!aj) return null;
+    const lo = ny[0].dur_mod * 0.6, hi = ny[ny.length - 1].dur_mod * 1.3;   // fuera del tramo de los soberanos no se extrapola
+    return (x) => (x >= lo && x <= hi ? aj.f(x) : NaN);
+  }
+  const spreadOn = (r, f) => { if (!f || r.tir == null || r.dur_mod == null) return null; const v = (r.tir - f(r.dur_mod)) * 100; return Number.isFinite(v) ? v : null; };
   function tablaOns(arm, m) {
     const ons = arm.ons || []; if (!ons.length) return "";
     const mep = byId((blk(P, "dolares") || {}).cotizaciones || [], "bolsa").venta;
@@ -923,10 +934,22 @@
     const rel = (r) => { const h = hoy(r); if (h == null || !r.monto_prom) return `<span class="na">—</span>`; const x = h / r.monto_prom;
       return `<span class="${x >= 2 ? "volalto" : x < 0.5 ? "na" : ""}" title="Monto de hoy ÷ promedio de las 20 ruedas anteriores (US$ ${fmt(r.monto_prom / 1e6, 2)} M)">${fmt(x, 1)}×</span>`; };
     const usd = (v) => (v == null ? "—" : `US$ ${fmt(v / 1e6, v < 1e5 ? 2 : 1)} M`);
-    return panel("Obligaciones negociables · más operadas", table(["Ticker", "Emisor", "Precio", "Día", "Sem", "Mes", "Monto hoy", "Vol. rel."],
+    const fs = curvaSob();
+    const spTxt = (r) => { const v = spreadOn(r, fs); return v == null ? `<span class="na">—</span>` : `${v > 0 ? "+" : ""}${fmt(v, 0)} pb`; };
+    const tabla = table(["Ticker", "Emisor", "Precio", "Día", "Mes", "TIR", "MD", `<span title="TIR de la ON menos la de la curva soberana ley NY a la misma duration">vs soberano</span>`, "Próx. pago", "Vto.", "Monto hoy", "Vol. rel."],
       ons.map((r) => fila(r, [tk({ ...r, ticker: r.especie }), r.nombre ? `<span class="na nom" title="${esc(r.nombre)}">${esc(nombreCorto(r.nombre))}</span>` : `<span class="na">—</span>`,
-        r.precio != null ? `${r.usd ? "US$ " : "$ "}${fmt(r.precio, 2)}` : "—", chg(r.d), chg(r.w), chg(r.m), usd(hoy(r)), rel(r)])), [1])
-      + `<div class="note">Las ${ons.length} obligaciones negociables con más monto operado (promedio de las últimas 20 ruedas, sumando la especie en pesos, la de dólar MEP y la de cable). Precio por 100 VN de la especie en dólares MEP. La lista se actualiza sola cada día.</div>`, { meta: m, src: m.source ? `${esc(m.source.split(";")[0])} · ${hhmm(m.updated)}` : "" });
+        r.precio != null ? `${r.usd != null ? "US$ " : "$ "}${fmt(r.precio, 2)}` : "—", chg(r.d), chg(r.m), r.tir != null ? pct(r.tir, 1) : `<span class="na">—</span>`, r.dur_mod != null ? fmt(r.dur_mod, 2) : `<span class="na">—</span>`,
+        spTxt(r), r.proximo_pago ? `${dmy(r.proximo_pago)}${r.monto_prox != null ? ` <span class="sub">${fmt(r.monto_prox, 2)}</span>` : ""}` : "—", r.vto ? dmy(r.vto) : "—", usd(hoy(r)), rel(r)])), [1]);
+    const pts = ons.filter((r) => r.tir != null && r.dur_mod != null);
+    const ny = (arm.soberanos || []).filter((r) => r.ley === "NY" && r.tir != null && r.dur_mod != null);
+    const graf = pts.length >= 2 ? panel("Curva de ONs en dólares", curve([
+        { name: "Obligaciones negociables", cls: "s1", points: pts.map((r) => ({ x: r.dur_mod, y: r.tir, label: r.base || r.especie, sinop: r.opero === false })) },
+        { name: "Soberanos ley NY (ajuste)", cls: "s2", fit: true, nodots: true, nolabel: true, points: ny.map((r) => ({ x: r.dur_mod, y: r.tir })) }],
+        { xlabel: "Duration modificada (años)", ylabel: "TIR %", title: "Curva de ONs" })
+      + `<div class="note">Cada punto es una ON (especie en dólares MEP); la línea, la curva de los soberanos ley Nueva York. Por debajo de la línea, la ON rinde menos que el soberano de igual duration.</div>`, { meta: m }) : "";
+    return panel("Obligaciones negociables · más operadas", tabla
+      + `<div class="note">Las ${ons.length} obligaciones negociables con más monto operado (promedio de las últimas 20 ruedas, sumando la especie en pesos, la de dólar MEP y la de cable). Precio por 100 VN de la especie en dólares MEP. TIR y duration: cálculo propio con el flujo de fondos de Rava (por 100 VN) y ese precio; tocá una fila para ver la ficha con el flujo. "vs soberano": TIR de la ON menos la de la curva soberana ley NY a la misma duration. La lista se actualiza sola cada día.</div>`, { meta: m, src: m.source ? `${esc(m.source.split(";")[0])} · ${hhmm(m.updated)}` : "" })
+      + graf;
   }
 
   function viewArUSD() {
@@ -1232,7 +1255,7 @@
   /* ---------- Flujo de fondos de un bono o letra (clic en la fila) ---------- */
   function buscarRF(t) {
     const a = blk(P, "ar_market") || {};
-    return [...(a.soberanos || []), ...(a.bopreal || []), ...(a.pesos_fija || []), ...(a.cer_tamar || []), ...(a.dolar_linked || [])].find((r) => r.ticker === t);
+    return [...(a.soberanos || []), ...(a.bopreal || []), ...(a.pesos_fija || []), ...(a.cer_tamar || []), ...(a.dolar_linked || []), ...(a.ons || [])].find((r) => r.ticker === t);
   }
   /* ---------- Ficha de un bono o letra (clic en la fila) ---------- */
   let RAW = null, fichaAbierta = null;
@@ -1290,7 +1313,8 @@
     const arm = blk(P, "ar_market") || {}, liq = arm.liquidacion;
     const usd = r.usd != null, cer = r.tipo === "CER", fija = r.tipo === "LECAP" || r.tipo === "BONCAP", dlnk = r.tipo === "Dólar linked", tamar = r.tipo === "TAMAR";
     const precio = usd ? r.usd : r.precio, tir = r.tir ?? r.tirea, c = r.cond || {};
-    const nombre = usd ? (r.ley ? `Bono en dólares · Ley ${r.ley === "NY" ? "Nueva York" : "argentina"}` : "BOPREAL (BCRA)") : r.tipo;
+    const on = r.tipo === "ON";
+    const nombre = on ? `Obligación negociable${r.nombre ? ` · ${nombreCorto(r.nombre)}` : ""}` : usd ? (r.ley ? `Bono en dólares · Ley ${r.ley === "NY" ? "Nueva York" : "argentina"}` : "BOPREAL (BCRA)") : r.tipo;
     const kv = (pares) => `<dl class="kv">${pares.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
     const strip = [["Precio", fmt(precio, 2) + (usd ? " US$" : " $")], ["Día", chg(r.d)],
       tamar && tir == null ? null : [fija ? "TEM" : cer ? "TIR real" : dlnk ? "TIR en US$" : "TIR", pct(fija ? r.tem : tir, 2)],
@@ -1301,7 +1325,8 @@
       c.escalones && ["Cupón escalonado", c.escalones.map(([f, v]) => `${fmt(v, 3)}% desde ${dmy(f)}`).join("<br>")],
       c.amortizacion && ["Amortización", esc(c.amortizacion)], c.cer_inicial && ["CER inicial", fmt(c.cer_inicial, 4)],
       c.tem_emision != null && ["TEM de emisión", pct(c.tem_emision)], c.pago_final && !tamar && ["Pago final por 100 VN", fmt(c.pago_final, 3)],
-      usd && ["Moneda de pago", "Dólares"], usd && r.ley && ["Ley", r.ley === "NY" ? "Nueva York" : "Argentina"],
+      on && c.interes && ["Interés", esc(c.interes)], on && ["Moneda de pago", c.moneda ? esc(String(c.moneda).replace(/^./, (x) => x.toUpperCase())) : "—"], on && c.ley && ["Ley", esc(c.ley)],
+      !on && usd && ["Moneda de pago", "Dólares"], usd && r.ley && ["Ley", r.ley === "NY" ? "Nueva York" : "Argentina"],
       dlnk && ["Moneda", "Pesos, ajustado por A3500 del vencimiento"],
       c.fuente && ["Origen de las condiciones", esc(c.fuente)],
       tamar && c.margen != null && ["Tasa", `TAMAR bancos privados + ${fmt(c.margen, 2)} pts, capitaliza mensual`],
@@ -1334,6 +1359,11 @@
           ["Diferencia de TIR (ley local − ley NY)", `${fmt((loc.tir - ny.tir) * 100, 0)} pb`]]);
       }
     }
+    if (on && tir != null && r.dur_mod != null) {
+      const fs = curvaSob(), sp = spreadOn(r, fs);
+      if (sp != null) extra += `<h3>Contra el soberano</h3>` + kv([["Curva soberana ley NY a igual duration", pct(fs(r.dur_mod), 2)], ["Diferencia de TIR", `${sp > 0 ? "+" : ""}${fmt(sp, 0)} pb`],
+        ["Lectura", sp < 0 ? "Rinde menos que el soberano: el mercado ve a la empresa como mejor crédito que el Tesoro" : "Rinde más que el soberano de igual duration"]]);
+    }
     const cot = (blk(P, "dolares") || {}).cotizaciones || [], a35 = byId(cot, "mayorista").venta || arm.a3500_ref;
     const fut = ((blk(D, "futuros_dolar") || {}).contratos || []).filter((x) => x.precio && x.vto)
       .map((x) => ({ d: Math.round((new Date(x.vto + "T12:00:00-03:00") - Date.now()) / 864e5), p: x.precio })).filter((x) => x.d > 0);
@@ -1356,7 +1386,7 @@
     const nota = tamar ? `Un único pago al vencimiento, proyectado con la TAMAR publicada hasta hoy y la última para el resto: el monto real depende de la TAMAR futura.`
       : dlnk ? `Paga US$ 100 por cada 100 VN, en pesos al A3500 del vencimiento.`
       : cer ? `Montos por 100 VN ajustados por el CER de hoy; el pago real depende del CER a la fecha de cada pago.`
-      : fija ? `Letra capitalizable: un único pago al vencimiento.` : `Montos por 100 VN original. Fechas corridas al día hábil siguiente si caen en feriado o fin de semana.`;
+      : fija ? `Letra capitalizable: un único pago al vencimiento.` : on ? `Flujo de Rava, por 100 VN original; el residual y los intereses corridos se reconstruyen a partir de los pagos que faltan. Fechas corridas al día hábil siguiente si caen en feriado o fin de semana.` : `Montos por 100 VN original. Fechas corridas al día hábil siguiente si caen en feriado o fin de semana.`;
     const flujosHtml = r.flujos ? `<h3>Flujo de fondos</h3>${table(["Fecha", "Saldo", "Cupón", "Amort.", "Total"], r.flujos.map((f) => [dmy(f[0]), fmt(f[1], 3), fmt(f[2], 3), fmt(f[3], 3), `<b>${fmt(f[4], 3)}</b>`]))}
       <div class="note">Total a cobrar por 100 VN: <b>${fmt(tot, 2)}</b>. ${nota}</div>` : "";
     const box = $("#ficha");
