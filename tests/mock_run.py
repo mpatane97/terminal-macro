@@ -307,6 +307,7 @@ fetch_prices.yf.download = fake_download
 class _FI:
     market_cap = 1.5e12
     currency = "USD"
+    last_price = 250.0
 class _T:
     def __init__(self, t):
         self.fast_info = _FI()
@@ -325,6 +326,8 @@ class _T:
                                                   index=["Net Income Common Stockholders", "Total Revenue"], columns=cols)
         self.quarterly_balance_sheet = pd.DataFrame([[1.2e13, 1.1e13, 1.0e13, 9.5e12]], index=["Stockholders Equity"], columns=cols)
         self.recommendations = pd.DataFrame({"period": ["0m"], "strongBuy": [12], "buy": [20], "hold": [8], "sell": [1], "strongSell": [0]})
+        self.calendar = {"Ex-Dividend Date": TODAY + timedelta(days=5 + len(t)), "Dividend Date": TODAY + timedelta(days=20)} if t in ("KO", "JPM", "YPF") else {}
+        self.dividends = pd.Series([0.5, 0.5, 0.51, 0.51], index=pd.to_datetime(["2025-12-01", "2026-03-01", "2026-06-01", "2026-09-01"]))
         self.news = [{"content": {"title": f"{t} sube tras su balance", "pubDate": "2026-10-02T14:00:00Z", "provider": {"displayName": "Reuters"},
                                   "canonicalUrl": {"url": "https://example.com/nota"}}}]
 import yfinance
@@ -334,7 +337,7 @@ common.today_ar = lambda: TODAY
 
 OUT.mkdir(parents=True, exist_ok=True)
 d = common.run_blocks(OUT / "daily.json", {k: getattr(fetch_daily, k) for k in
-    ["us_macro", "fed", "treasuries", "ar_bcra", "ipc", "riesgo_pais", "emae", "rem", "bandas", "dolares_hist", "ar_backfill", "calendar_us", "calendar_ar", "calendar_intl", "us_senales", "megacaps_info", "earnings", "lecaps_auto", "cer_auto", "feriados_block", "avisos", "licitaciones_resultado", "tasas_bancos_centrales", "tamar_terms", "panel_general", "condiciones_fin", "tablero_ar", "sorpresas", "ons"]})
+    ["us_macro", "fed", "treasuries", "ar_bcra", "ipc", "riesgo_pais", "emae", "rem", "bandas", "dolares_hist", "ar_backfill", "calendar_us", "calendar_ar", "calendar_intl", "us_senales", "megacaps_info", "earnings", "lecaps_auto", "cer_auto", "feriados_block", "avisos", "licitaciones_resultado", "tasas_bancos_centrales", "tamar_terms", "panel_general", "condiciones_fin", "tablero_ar", "sorpresas", "ons", "dividendos"]})
 p = common.run_blocks(OUT / "prices.json", {k: getattr(fetch_prices, k) for k in ["markets", "dolares", "ar_market", "fed_probs", "cauciones", "news"]})
 d["fichas_acciones"] = common.run_blocks(OUT / "fichas_run3.json", {"fichas_acciones": fetch_daily.fichas_acciones})["fichas_acciones"]
 d["fichas_empresas"] = common.run_blocks(OUT / "fichas_run2.json", {"fichas_empresas": fetch_daily.fichas_empresas})["fichas_empresas"]
