@@ -106,6 +106,16 @@
     const leg = series.filter((s) => s.name).length > 1 ? `<div class="legend">${series.filter((s) => s.name).map((s) => `<span class="${s.cls}"><i></i>${esc(s.name)}</span>`).join("")}</div>` : "";
     return `${leg}<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "curva")}">${g}</svg></div>`;
   }
+  // barras horizontales (valores con signo), ordenadas como vienen
+  function barrasH(items, suf = "") {
+    const W = 640, fila = 22, T = 6, L = 70, R = 84, H = T * 2 + fila * items.length;
+    const lo = Math.min(0, ...items.map((x) => x.v)), hi = Math.max(0, ...items.map((x) => x.v)), span = hi - lo || 1;
+    const X = (v) => L + ((v - lo) / span) * (W - L - R);
+    const g = items.map((x, i) => { const y = T + i * fila, a = X(Math.min(0, x.v)), b = X(Math.max(0, x.v));
+      return `<text x="${L - 8}" y="${y + 15}" text-anchor="end">${esc(x.label)}</text><rect class="${x.v < 0 ? "bneg" : "bpos"}" x="${a}" y="${y + 4}" width="${Math.max(1, b - a)}" height="${fila - 8}" rx="3"><title>${esc(`${x.label}${x.nombre ? " · " + x.nombre : ""}: ${fmt(x.v, 0)}${suf}`)}</title></rect>
+        <text x="${W - 4}" y="${y + 15}" text-anchor="end" class="bval">${x.v > 0 ? "+" : ""}${fmt(x.v, 0)}${suf}</text>`; }).join("");
+    return `<div class="chart barras"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="barras"><line class="grid" x1="${X(0)}" x2="${X(0)}" y1="0" y2="${H}"/>${g}</svg></div>`;
+  }
   function niceTicks(a, b, n) {
     const span = b - a, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
     const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => span / s <= n) || mag * 10;
@@ -941,12 +951,14 @@
         r.precio != null ? `${r.usd != null ? "US$ " : "$ "}${fmt(r.precio, 2)}` : "—", chg(r.d), chg(r.m), r.tir != null ? pct(r.tir, 1) : `<span class="na">—</span>`, r.dur_mod != null ? fmt(r.dur_mod, 2) : `<span class="na">—</span>`,
         spTxt(r), r.proximo_pago ? `${dmy(r.proximo_pago)}${r.monto_prox != null ? ` <span class="sub">${fmt(r.monto_prox, 2)}</span>` : ""}` : "—", r.vto ? dmy(r.vto) : "—", usd(hoy(r)), rel(r)])), [1]);
     const pts = ons.filter((r) => r.tir != null && r.dur_mod != null);
-    const ny = (arm.soberanos || []).filter((r) => r.ley === "NY" && r.tir != null && r.dur_mod != null);
-    const graf = pts.length >= 2 ? panel("Curva de ONs en dólares", curve([
-        { name: "Obligaciones negociables", cls: "s1", points: pts.map((r) => ({ x: r.dur_mod, y: r.tir, label: r.base || r.especie, sinop: r.opero === false })) },
-        { name: "Soberanos ley NY (ajuste)", cls: "s2", fit: true, nodots: true, nolabel: true, points: ny.map((r) => ({ x: r.dur_mod, y: r.tir })) }],
+    // curva propia de las ONs (la soberana queda fuera de la escala: rinde varios puntos más y aplastaba el gráfico)
+    const sp = pts.map((r) => ({ label: r.base || r.especie, v: spreadOn(r, fs), nombre: r.nombre })).filter((x) => x.v != null).sort((a, b) => a.v - b.v);
+    const tramo = fs && pts.length ? [Math.min(...pts.map((r) => r.dur_mod)), Math.max(...pts.map((r) => r.dur_mod))].map((d) => fs(d)).filter(Number.isFinite) : [];
+    const graf = pts.length >= 2 ? `<div class="cols-2">${panel("Curva de ONs en dólares", curve([
+        { name: "Obligaciones negociables", cls: "s1", fit: true, points: pts.map((r) => ({ x: r.dur_mod, y: r.tir, label: r.base || r.especie, sinop: r.opero === false })) }],
         { xlabel: "Duration modificada (años)", ylabel: "TIR %", title: "Curva de ONs" })
-      + `<div class="note">Cada punto es una ON (especie en dólares MEP); la línea, la curva de los soberanos ley Nueva York. Por debajo de la línea, la ON rinde menos que el soberano de igual duration.</div>`, { meta: m }) : "";
+      + `<div class="note">Cada punto es una ON (especie en dólares MEP); la línea, el ajuste de la curva. Por encima de la línea, la ON rinde más que sus pares de igual duration.${tramo.length === 2 ? ` En este tramo, la curva soberana ley NY rinde entre ${pct(Math.min(...tramo), 1)} y ${pct(Math.max(...tramo), 1)}.` : ""}</div>`, { meta: m })}
+      ${sp.length ? panel("Spread contra el soberano", barrasH(sp, " pb") + `<div class="note">TIR de cada ON menos la de la curva soberana ley NY a la misma duration, en pb. Negativo: el mercado le pide menos tasa que al Tesoro (mejor crédito).</div>`, { src: "" }) : ""}</div>` : "";
     return panel("Obligaciones negociables · más operadas", tabla
       + `<div class="note">Las ${ons.length} obligaciones negociables con más monto operado (promedio de las últimas 20 ruedas, sumando la especie en pesos, la de dólar MEP y la de cable). Precio por 100 VN de la especie en dólares MEP. TIR y duration: cálculo propio con el flujo de fondos de Rava (por 100 VN) y ese precio; tocá una fila para ver la ficha con el flujo. "vs soberano": TIR de la ON menos la de la curva soberana ley NY a la misma duration. La lista se actualiza sola cada día.</div>`, { meta: m, src: m.source ? `${esc(m.source.split(";")[0])} · ${hhmm(m.updated)}` : "" })
       + graf;
@@ -1207,11 +1219,16 @@
   }
 
   /* ---------- Calendario unificado: una sola agenda, cada tipo de evento con su color ---------- */
-  const CATS = { us: "Datos EE.UU.", fed: "Fed", ar: "INDEC", lic: "Licitaciones", pago: "Pagos de deuda AR", bc: "Bancos centrales", intl: "Datos internacionales", pol: "Política y eventos", earn: "Balances", fer: "Feriados" };
-  let calOff = new Set();
-  try { calOff = new Set(JSON.parse(localStorage.getItem("calOff") || "[]")); } catch {}
-  function agenda() {
-    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const CATS = { us: "Datos EE.UU.", fed: "Fed", ar: "INDEC", lic: "Licitaciones", pago: "Pagos de deuda AR", bc: "Bancos centrales", intl: "Datos internacionales", pol: "Política y eventos", earn: "Balances", div: "Dividendos", fer: "Feriados" };
+  let calOff = new Set(), calVista = "semana", calImp = false, calAncla = null;
+  try { calOff = new Set(JSON.parse(localStorage.getItem("calOff") || "[]")); calVista = localStorage.getItem("calVista") || "semana"; calImp = localStorage.getItem("calImp") === "1"; } catch {}
+  const TZ_AR = "America/Argentina/Buenos_Aires";
+  const diaIso = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ_AR });
+  const sumarDias = (iso, n) => { const d = new Date(iso + "T12:00:00-03:00"); d.setDate(d.getDate() + n); return diaIso(d); };
+  const diaSem = (iso) => (new Date(iso + "T12:00:00-03:00").getDay() + 6) % 7;   // 0 = lunes
+  const INDEC_CLAVE = /IPC|EMAE|PBI|Balanza comercial|Desempleo/i;
+  // eventos entre dos fechas (ISO, inclusive). Balances y dividendos: un solo evento por día con la lista adentro.
+  function agenda(desde, hasta) {
     const ev = [];
     const imp = (x) => (x === "High" ? "alto" : x === "Medium" ? "medio" : "");
     const reales = Object.fromEntries(((blk(D, "sorpresas") || {}).us || []).filter((x) => x.real != null).map((x) => [`${x.evento}|${x.fecha.slice(0, 10)}`, x]));
@@ -1220,35 +1237,76 @@
       const re = reales[`${r.evento}|${(r.fecha || "").slice(0, 10)}`];
       ev.push({ cat: "us", t: r.fecha, hora: true, txt: r.evento, det: [re && `real ${re.dec === 0 ? fmt(re.real, 0) + "K" : fmt(re.real, re.dec) + "%"}`, r.esperado && `esp. ${r.esperado}`, r.previo && `prev. ${r.previo}`].filter(Boolean).join(" · "), imp: imp(r.impacto) }); }
     for (const f of (blk(D, "fed") || {}).fomc || []) ev.push({ cat: "fed", t: `${f}T15:00:00-03:00`, hora: true, txt: "Decisión de tasas (FOMC)", det: "", imp: "alto" });
-    for (const r of blk(D, "calendar_ar") || []) ev.push({ cat: r.tipo === "licitacion" ? "lic" : r.tipo === "pago" ? "pago" : "ar", t: `${r.fecha}T${r.hora || "12:00"}:00-03:00`, hora: !!r.hora, txt: r.evento, det: "", imp: r.tipo === "pago" ? "" : "alto" });
+    for (const r of blk(D, "calendar_ar") || []) { const cat = r.tipo === "licitacion" ? "lic" : r.tipo === "pago" ? "pago" : "ar";
+      ev.push({ cat, t: `${r.fecha}T${r.hora || "12:00"}:00-03:00`, hora: !!r.hora, txt: r.evento, det: "", imp: cat === "pago" ? "" : cat === "ar" && !INDEC_CLAVE.test(r.evento || "") ? "medio" : "alto" }); }
     const intl = blk(D, "calendar_intl") || {};
     for (const r of intl.bancos || []) ev.push({ cat: "bc", t: `${r.fecha}T${r.hora || "12:00"}:00-03:00`, hora: !!r.hora, txt: `${r.banco} · decisión de tasa`, det: "", imp: "alto" });
     for (const r of intl.especiales || []) ev.push({ cat: "pol", t: `${r.fecha}T${r.hora || "12:00"}:00-03:00`, hora: !!r.hora, txt: `${r.pais ? r.pais + " · " : ""}${r.evento}`, det: r.detalle || "", imp: "alto" });
     for (const r of intl.datos_semana || []) ev.push({ cat: "intl", t: r.fecha, hora: true, txt: `${r.pais} · ${r.evento}`, det: [r.esperado && `esp. ${r.esperado}`, r.previo && `prev. ${r.previo}`].filter(Boolean).join(" · "), imp: "alto" });
     const fer = blk(D, "feriados") || {};
-    for (const r of fer.ar || []) ev.push({ cat: "fer", t: `${r.fecha}T12:00:00-03:00`, hora: false, txt: `Argentina · ${r.nombre}`, det: "BYMA cerrado", imp: "" });
-    for (const r of fer.us || []) ev.push({ cat: "fer", t: `${r.fecha}T12:00:00-03:00`, hora: false, txt: `EE.UU. · ${r.nombre}`, det: "Wall Street cerrado", imp: "" });
-    for (const r of blk(D, "earnings") || []) ev.push({ cat: "earn", t: `${r.fecha}T12:00:00-03:00`, hora: false, txt: r.ticker, det: [r.hora, r.eps_estimado != null && `EPS est. ${fmt(r.eps_estimado, 2)}`].filter(Boolean).join(" · "), imp: "" });
-    const fin = new Date(hoy.getTime() + 60 * 864e5);
-    return ev.filter((e) => new Date(e.t) >= hoy && new Date(e.t) < fin).sort((x, y) => new Date(x.t) - new Date(y.t));
+    for (const r of fer.ar || []) ev.push({ cat: "fer", t: `${r.fecha}T12:00:00-03:00`, hora: false, txt: `Argentina · ${r.nombre}`, det: "BYMA cerrado", imp: "alto" });
+    for (const r of fer.us || []) ev.push({ cat: "fer", t: `${r.fecha}T12:00:00-03:00`, hora: false, txt: `EE.UU. · ${r.nombre}`, det: "Wall Street cerrado", imp: "alto" });
+    const agrupar = (cat, filas, fechaDe) => {
+      const por = {};
+      for (const r of filas) { const f = fechaDe(r); if (f) (por[f] = por[f] || []).push(r); }
+      for (const [f, items] of Object.entries(por)) ev.push({ cat, t: `${f}T12:00:00-03:00`, hora: false, grupo: items, txt: "", det: "", imp: items.some((x) => x.importante) ? "alto" : "" });
+    };
+    agrupar("earn", blk(D, "earnings") || [], (r) => r.fecha);
+    agrupar("div", blk(D, "dividendos") || [], (r) => r.fecha_corte);
+    return ev.filter((e) => { const d = diaIso(e.t); return d >= desde && d <= hasta; }).sort((x, y) => new Date(x.t) - new Date(y.t));
   }
-  const diaAR = (iso) => new Date(iso).toLocaleDateString("es-AR", { weekday: "long", day: "2-digit", month: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
-  const horaAR = (iso) => new Date(iso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" });
-  function viewCalendario() {
-    const ev = agenda();
-    const cuenta = Object.fromEntries(Object.keys(CATS).map((k) => [k, ev.filter((e) => e.cat === k).length]));
-    const filtros = `<div class="cal-filtros">${Object.entries(CATS).map(([k, n]) => `<button class="cal-f cat-${k}" data-cat="${k}" aria-pressed="${!calOff.has(k)}"><i></i>${n} <span>${cuenta[k]}</span></button>`).join("")}</div>`;
-    const vis = ev.filter((e) => !calOff.has(e.cat));
-    let html = "", dia = "";
-    for (const e of vis) {
-      const d = diaAR(e.t);
-      if (d !== dia) { if (dia) html += "</ul>"; html += `<h3 class="cal-dia">${esc(d)}</h3><ul class="cal">`; dia = d; }
-      html += `<li class="cat-${e.cat}"><span class="t">${e.hora ? horaAR(e.t) : ""}</span><span class="tag"><i></i>${esc(CATS[e.cat])}</span>
+  const horaAR = (iso) => new Date(iso).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TZ_AR });
+  const fechaLarga = (iso, o = { weekday: "long", day: "numeric", month: "long" }) => new Date(iso + "T12:00:00-03:00").toLocaleDateString("es-AR", { ...o, timeZone: TZ_AR });
+  // filas de un grupo (balances o dividendos), con el filtro de importantes aplicado
+  const itemsDe = (e) => (calImp ? e.grupo.filter((x) => x.importante) : e.grupo);
+  const tituloGrupo = (e) => { const it = itemsDe(e), n = it.map((x) => x.ticker);
+    return `${e.cat === "earn" ? "Balances" : "Dividendos (corte)"}: ${n.slice(0, 3).join(", ")}${n.length > 3 ? ` y ${n.length - 3} más` : ""}`; };
+  function detalleGrupo(e) {
+    const it = itemsDe(e);
+    if (e.cat === "earn") return table(["Empresa", "Cuándo", "EPS esperado", "EPS real", "Sorpresa"], it.map((x) => [
+      `${esc(x.ticker)}<span class="sub">${esc(x.nombre || "")}${x.grupo ? ` · ${esc(x.grupo)}` : ""}</span>`, esc(x.hora || "—"), x.eps_estimado != null ? fmt(x.eps_estimado, 2) : "—",
+      x.eps_real != null ? `<b>${fmt(x.eps_real, 2)}</b>` : "—", x.eps_real != null && x.eps_estimado ? chg((x.eps_real / Math.abs(x.eps_estimado) - Math.sign(x.eps_estimado)) * 100, 1) : "—"]), [0, 1]);
+    return table(["Empresa", "Corte", "Pago", "Monto por acción", "Rendimiento anual"], it.map((x) => [
+      `${esc(x.ticker)}<span class="sub">${esc(x.nombre || "")}${x.grupo ? ` · ${esc(x.grupo)}` : ""}</span>`, dmy(x.fecha_corte), x.fecha_pago ? dmy(x.fecha_pago) : "—",
+      x.monto != null ? `US$ ${fmt(x.monto, 2)}` : "—", x.rendimiento != null ? pct(x.rendimiento, 2) : "—"]), [0]);
+  }
+  const visible = (e) => !calOff.has(e.cat) && (!calImp || e.imp === "alto") && (!e.grupo || itemsDe(e).length);
+  const evLi = (e) => e.grupo
+    ? `<li class="cat-${e.cat} grupo"><span class="t"></span><span class="tag"><i></i>${esc(CATS[e.cat])}</span><details><summary class="e">${esc(tituloGrupo(e))}</summary>${detalleGrupo(e)}</details></li>`
+    : `<li class="cat-${e.cat}"><span class="t">${e.hora ? horaAR(e.t) : ""}</span><span class="tag"><i></i>${esc(CATS[e.cat])}</span>
         <span class="e${e.imp === "alto" ? " alto" : ""}">${esc(e.txt)}</span><span class="d">${esc(e.det || "")}</span></li>`;
+  const evCorto = (e) => `<div class="cev cat-${e.cat}${e.imp === "alto" ? " alto" : ""}" title="${esc(e.grupo ? itemsDe(e).map((x) => `${x.ticker} ${x.nombre || ""}`).join("\n") : `${e.txt}${e.det ? " · " + e.det : ""}`)}"><i></i>${e.hora ? `<b>${horaAR(e.t)}</b> ` : ""}${esc(e.grupo ? tituloGrupo(e) : e.txt)}</div>`;
+  function viewCalendario() {
+    const hoy = diaIso(Date.now()), ancla = calAncla || hoy;
+    let desde, hasta, titulo;
+    if (calVista === "dia") { desde = hasta = ancla; titulo = fechaLarga(ancla); }
+    else if (calVista === "semana") { desde = sumarDias(ancla, -diaSem(ancla)); hasta = sumarDias(desde, 6); titulo = `Semana del ${fechaLarga(desde, { day: "numeric", month: "long" })}`; }
+    else { desde = ancla.slice(0, 8) + "01"; const fin = new Date(desde + "T12:00:00-03:00"); fin.setMonth(fin.getMonth() + 1); fin.setDate(0); hasta = diaIso(fin);
+      titulo = fechaLarga(desde, { month: "long", year: "numeric" }); }
+    const ev = agenda(desde, hasta), vis = ev.filter(visible);
+    const cuenta = Object.fromEntries(Object.keys(CATS).map((k) => [k, ev.filter((e) => e.cat === k && (!calImp || e.imp === "alto")).length]));
+    const barra = `<div class="cal-barra"><div class="cal-vistas">${[["dia", "Día"], ["semana", "Semana"], ["mes", "Mes"]].map(([k, n]) => `<button class="cal-v" data-vista="${k}" aria-pressed="${calVista === k}">${n}</button>`).join("")}</div>
+      <div class="cal-nav"><button class="cal-mov" data-mov="-1" aria-label="Anterior">‹</button><button class="cal-mov" data-mov="0">Hoy</button><button class="cal-mov" data-mov="1" aria-label="Siguiente">›</button><b>${esc(titulo.replace(/^./, (x) => x.toUpperCase()))}</b></div>
+      <button class="cal-imp" aria-pressed="${calImp}" title="Datos de alto impacto, Fed, IPC y otros datos clave del INDEC, licitaciones, bancos centrales, feriados, y balances y dividendos de las 10 más grandes y de los ADRs argentinos">Solo lo importante</button></div>`;
+    const filtros = `<div class="cal-filtros">${Object.entries(CATS).map(([k, n]) => `<button class="cal-f cat-${k}" data-cat="${k}" aria-pressed="${!calOff.has(k)}"><i></i>${n} <span>${cuenta[k]}</span></button>`).join("")}</div>`;
+    let cuerpo = "";
+    if (calVista === "dia") cuerpo = vis.length ? `<ul class="cal">${vis.map(evLi).join("")}</ul>` : `<div class="empty">Sin eventos este día con los filtros elegidos.</div>`;
+    else if (calVista === "semana") {
+      const dias = [0, 1, 2, 3, 4, 5, 6].map((k) => sumarDias(desde, k)).filter((d, k) => k < 5 || vis.some((e) => diaIso(e.t) === d));
+      cuerpo = `<div class="cal-semana" style="grid-template-columns:repeat(${dias.length},minmax(0,1fr))">${dias.map((d) => { const es = vis.filter((e) => diaIso(e.t) === d);
+        return `<div class="cal-col${d === hoy ? " hoy-col" : ""}"><button class="cal-dia-b" data-dia="${d}">${esc(fechaLarga(d, { weekday: "short", day: "numeric" }))}</button>${es.map(evCorto).join("") || `<div class="na cev-vacio">—</div>`}</div>`; }).join("")}</div>`;
+    } else {
+      const ini = sumarDias(desde, -diaSem(desde)), celdas = [];
+      for (let d = ini; d <= hasta || diaSem(d) !== 0; d = sumarDias(d, 1)) celdas.push(d);
+      cuerpo = `<div class="cal-mes">${["lun", "mar", "mié", "jue", "vie", "sáb", "dom"].map((x) => `<div class="cal-mes-h">${x}</div>`).join("")}${celdas.map((d) => {
+        const es = vis.filter((e) => diaIso(e.t) === d), fuera = d < desde || d > hasta;
+        const cats = [...new Set(es.map((e) => e.cat))];
+        return `<button class="cal-celda${fuera ? " fuera" : ""}${d === hoy ? " hoy-col" : ""}" data-dia="${d}"><span class="num">${+d.slice(8)}</span>
+          <span class="puntos">${cats.map((k) => `<i class="cat-${k}" title="${esc(CATS[k])}"></i>`).join("")}</span>${es.length ? `<span class="cnt">${es.length} evento${es.length > 1 ? "s" : ""}</span>` : ""}
+          ${es.filter((e) => e.imp === "alto").slice(0, 2).map((e) => `<span class="mini">${esc(e.grupo ? tituloGrupo(e) : e.txt)}</span>`).join("")}</button>`; }).join("")}</div>`;
     }
-    html = html ? html + "</ul>" : `<div class="empty">No hay eventos con los filtros elegidos.</div>`;
     const n = blk(P, "news") || {};
-    return `${panel("Calendario", filtros + html + `<div class="note">Hora de Argentina. Datos de EE.UU. e internacionales: semana en curso (Forex Factory). Bancos centrales, Fed e INDEC: fechas oficiales. Balances: Finnhub. Se muestran los próximos 60 días. Tocá un tipo para ocultarlo o mostrarlo.</div>`, { lead: true, src: "" })}
+    return `${panel("Calendario", barra + filtros + cuerpo + `<div class="note">Hora de Argentina. Datos de EE.UU. e internacionales: semana en curso (Forex Factory). Bancos centrales, Fed e INDEC: fechas oficiales. Balances: Finnhub (megacaps, tu selección y ADRs argentinos; con el EPS real cuando ya se publicó). Dividendos: Yahoo; la fecha que cuenta es la de corte (ex-dividendo): hay que tener la acción el día anterior. El monto es el del último dividendo pagado. Tocá un día para verlo en detalle; tocá un tipo para ocultarlo o mostrarlo.</div>`, { src: "" })}
       <div class="cols-2">${panel("Noticias EE.UU.", newsList(n.eeuu || []), { meta: meta(P, "news") })}${panel("Noticias Argentina", newsList(n.argentina || []), { meta: meta(P, "news") })}</div>`;
   }
 
@@ -1676,8 +1734,8 @@
 
   // cada bloque que se arma por separado queda aislado: si falla, no tira abajo la pestaña
   movers = envolver("Qué se movió hoy", movers); sorpresasUS = envolver("la sorpresa de los datos", sorpresasUS); tablaOns = envolver("las obligaciones negociables", tablaOns);
-  agenda = envolver("el calendario", agenda); bolsas = envolver("el estado de las bolsas", bolsas); eventsList = envolver("los eventos", eventsList); newsList = envolver("los titulares", newsList);
-  curve = envolver("el gráfico", curve); curvaDoble = envolver("el gráfico", curvaDoble); serieTiempo = envolver("el gráfico", serieTiempo); spark = envolver("el minigráfico", spark, () => "");
+  agenda = envolver("el calendario", agenda, () => []); bolsas = envolver("el estado de las bolsas", bolsas); eventsList = envolver("los eventos", eventsList); newsList = envolver("los titulares", newsList);
+  curve = envolver("el gráfico", curve); barrasH = envolver("el gráfico", barrasH); curvaDoble = envolver("el gráfico", curvaDoble); serieTiempo = envolver("el gráfico", serieTiempo); spark = envolver("el minigráfico", spark, () => "");
   lecturaEEUU = envolver("la lectura del momento", lecturaEEUU, (h) => ({ lect: h, real: "", mvf: "" }));
   tableroRiesgo = envolver("el tablero de riesgo", tableroRiesgo, (h) => ({ ctx: h, tarjetas: h, balance: "" }));
   carryPesos = envolver("el carry en pesos", carryPesos, () => ({ rows: [], ref: null, distTecho: null }));
@@ -1874,6 +1932,19 @@
       box.hidden = false;
     }
     else box.hidden = true;
+  });
+  const guardarCal = () => { try { localStorage.setItem("calVista", calVista); localStorage.setItem("calImp", calImp ? "1" : "0"); } catch {} };
+  document.addEventListener("click", (e) => {
+    const v = e.target.closest(".cal-v"); if (v) { calVista = v.dataset.vista; guardarCal(); return render(); }
+    const im = e.target.closest(".cal-imp"); if (im) { calImp = !calImp; guardarCal(); return render(); }
+    const mv = e.target.closest(".cal-mov");
+    if (mv) { const k = +mv.dataset.mov, a = calAncla || diaIso(Date.now());
+      if (!k) calAncla = null;
+      else if (calVista === "dia") calAncla = sumarDias(a, k);
+      else if (calVista === "semana") calAncla = sumarDias(a, 7 * k);
+      else { const d = new Date(a.slice(0, 8) + "15T12:00:00-03:00"); d.setMonth(d.getMonth() + k); calAncla = diaIso(d); }
+      return render(); }
+    const dd = e.target.closest("[data-dia]"); if (dd && e.target.closest("#view")) { calAncla = dd.dataset.dia; calVista = "dia"; guardarCal(); return render(); }
   });
   document.addEventListener("click", (e) => {
     const f = e.target.closest(".cal-f"); if (!f) return;
