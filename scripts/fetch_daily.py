@@ -3,6 +3,7 @@ bandas, calendario y earnings. Escribe docs/data/daily.json."""
 import csv
 import io
 import os
+import json
 import re
 import time
 from datetime import date, datetime, timedelta
@@ -1278,6 +1279,155 @@ def _base_on(sym, simbolos):
     return sym[:-1] if sym[-1:] in ("O", "D", "C") and len(sym) > 2 and any(sym[:-1] + x in simbolos for x in "ODC" if x != sym[-1]) else sym
 
 
+# ---------- Flujo de fondos de las ONs: página pública de Rava (perfil de cada especie) ----------
+def _num_ar(x):
+    """'4,1479' / '1.234,50' / 4.1479 → float."""
+    if isinstance(x, (int, float)):
+        return float(x)
+    t = str(x or "").strip().replace("\xa0", "").replace("%", "")
+    if not t:
+        return None
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def _fecha_ar(x):
+    t = str(x or "").strip()[:10]
+    for fmt_ in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(t, fmt_).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _flujos_de_json(obj):
+    """Busca en el JSON que trae la página una lista de pagos (fecha + interés/renta + amortización)."""
+    mejor = None
+    def visitar(o):
+        nonlocal mejor
+        if isinstance(o, list) and len(o) >= 1 and all(isinstance(x, dict) for x in o):
+            k = {kk.lower() for kk in o[0].keys()}
+            if any("fecha" in kk for kk in k) and any(("amort" in kk) for kk in k) and any(x in kk for kk in k for x in ("renta", "interes", "interés", "cupon", "cupón")):
+                filas = []
+                for x in o:
+                    lx = {kk.lower(): v for kk, v in x.items()}
+                    f = next((_fecha_ar(v) for kk, v in lx.items() if "fecha" in kk and _fecha_ar(v)), None)
+                    i = next((_num_ar(v) for kk, v in lx.items() if any(z in kk for z in ("renta", "interes", "interés", "cupon", "cupón"))), None)
+                    a = next((_num_ar(v) for kk, v in lx.items() if "amort" in kk), None)
+                    if f and i is not None and a is not None:
+                        filas.append((f, i, a))
+                if filas and (mejor is None or len(filas) > len(mejor)):
+                    mejor = filas
+            for x in o:
+                visitar(x)
+        elif isinstance(o, dict):
+            for v in o.values():
+                visitar(v)
+    visitar(obj)
+    return mejor
+
+
+def _flujos_de_tabla(html_):
+    """Respaldo: la tabla HTML con columnas Fecha | Interés | Amort. | Total | Saldo."""
+    import html as H
+    for tabla in re.findall(r"<table.*?</table>", html_, flags=re.S | re.I):
+        txt = re.sub(r"<[^>]+>", " ", tabla)
+        if not re.search(r"amort", txt, re.I) or not re.search(r"fecha", txt, re.I):
+            continue
+        filas = []
+        for tr in re.findall(r"<tr.*?</tr>", tabla, flags=re.S | re.I):
+            celdas = [H.unescape(re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, flags=re.S | re.I)]
+            if len(celdas) >= 3 and _fecha_ar(celdas[0]):
+                i, a = _num_ar(celdas[1]), _num_ar(celdas[2])
+                if i is not None and a is not None:
+                    filas.append((_fecha_ar(celdas[0]), i, a))
+        if filas:
+            return filas
+    return None
+
+
+def flujo_rava(especie):
+    """[(fecha, interés, amortización)] por 100 VN, pagos futuros, y un diagnóstico de cómo se leyó."""
+    import html as H
+    html_ = http_get(f"https://www.rava.com/perfil/{especie}", as_json=False, timeout=20, retries=1).text
+    diag = {"bytes": len(html_), "titulo": (re.search(r"<title>([^<]*)</title>", html_) or [None, None])[1]}
+    filas = None
+    for m in re.finditer(r':res="([^"]+)"', html_):
+        try:
+            filas = _flujos_de_json(json.loads(H.unescape(m.group(1))))
+        except Exception:  # noqa: BLE001
+            continue
+        if filas:
+            diag["origen"] = "json :res"
+            break
+    if not filas:
+        for m in re.finditer(r"<script[^>]*>(.*?)</script>", html_, flags=re.S | re.I):
+            cuerpo = m.group(1).strip()
+            if "amort" not in cuerpo.lower():
+                continue
+            for js in re.findall(r"(\{.*\}|\[.*\])", cuerpo, flags=re.S)[:3]:
+                try:
+                    filas = _flujos_de_json(json.loads(js))
+                except Exception:  # noqa: BLE001
+                    continue
+                if filas:
+                    diag["origen"] = "json en script"
+                    break
+            if filas:
+                break
+    if not filas:
+        filas = _flujos_de_tabla(html_)
+        if filas:
+            diag["origen"] = "tabla html"
+    if not filas:
+        i = html_.lower().find("amort")
+        diag["contexto"] = re.sub(r"\s+", " ", html_[max(0, i - 600): i + 600]) if i >= 0 else None
+        return None, diag
+    texto = re.sub(r"<[^>]+>", " ", html_)
+    diag["moneda"] = "dólares" if re.search(r"nominales,\s*en\s*d[oó]lares", texto, re.I) else ("pesos" if re.search(r"nominales,\s*en\s*pesos", texto, re.I) else None)
+    diag["filas"] = len(filas)
+    return sorted(filas), diag
+
+
+def flujos_ons(seleccion, especie):
+    """Baja (una vez por semana, o si falta) el flujo de cada ON elegida. Guarda history/flujos_ons.json."""
+    import lecaps
+    path = HIST / "flujos_ons.json"
+    guard = read_json(path, {}) or {}
+    hoy = today_ar()
+    diag = {}
+    for b in seleccion:
+        e = guard.get(b) or {}
+        if e.get("fecha") and (hoy - date.fromisoformat(e["fecha"])).days < 7 and e.get("flujos"):
+            continue
+        sp = especie.get(b, b)
+        try:
+            filas, d = flujo_rava(sp)
+        except Exception as ex:  # noqa: BLE001
+            diag[b] = {"error": str(ex)[:200]}
+            continue
+        diag[b] = d
+        if not filas:
+            continue
+        cond = {}
+        try:   # condiciones de emisión: ficha técnica de BYMA (si responde)
+            f = lecaps.ficha_byma(sp, intentos=1) or {}
+            cond = {k: v for k, v in f.items() if isinstance(v, (str, int, float)) and len(str(v)) < 400 and v not in ("", None)}
+        except Exception as ex:  # noqa: BLE001
+            cond = guard.get(b, {}).get("byma") or {}
+            diag[b]["byma"] = str(ex)[:120]
+        guard[b] = {"especie": sp, "fecha": hoy.isoformat(), "fuente": f"Rava (perfil/{sp})", "moneda": d.get("moneda"),
+                    "flujos": [[f_.isoformat(), i, a] for f_, i, a in filas], "byma": cond}
+    write_json(path, guard)
+    write_json(HIST / "diagnostico_flujos_ons.json", {"fecha": now_iso(), "ons": diag})
+    return sum(1 for b in seleccion if (guard.get(b) or {}).get("flujos"))
+
+
 def ons():
     """Obligaciones negociables más operadas: monto promedio de las últimas 20 ruedas, sumando la especie en pesos,
     la de dólar MEP y la de cable (todo pasado a pesos al MEP). Guarda el monto de cada día en history/montos_ons.json
@@ -1348,7 +1498,11 @@ def ons():
     out = {"tickers": sel, "especie": especie, "nombres": {b: nombres.get(b) or None for b in sel},
            "monto_prom": {b: prom[b] / mep for b in sel}, "ruedas": max((len(montos.get(b, {})) for b in sel), default=0)}
     write_json(HIST / "ons.json", out)
-    return out, "data912 (monto operado), BYMA (emisor)"
+    try:
+        out["con_flujo"] = flujos_ons(sel, especie)
+    except Exception as e:  # noqa: BLE001  — el flujo es un agregado: si falla, la lista sigue
+        log.warning("flujos de ONs: %s", e)
+    return out, "data912 (monto operado), BYMA (emisor), Rava (flujo de fondos)"
 
 
 COND_FIN = [  # (serie FRED, nombre, unidad, multiplicador, sube = más tensión)

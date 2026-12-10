@@ -485,6 +485,34 @@ def _usd_ticker(t):
     return f"BP{m.group(1)}D" if m else t + "D"
 
 
+def _metricas_on(info, precio_usd, settle):
+    """TIR, duration, flujo y condiciones de una ON a partir del flujo de Rava (pagos futuros por 100 VN)."""
+    from datetime import date as _date
+    fl = [(_date.fromisoformat(f), float(i), float(a)) for f, i, a in (info.get("flujos") or [])]
+    fut = [x for x in fl if x[0] > settle]
+    if not fut:
+        return {}
+    by = info.get("byma") or {}
+    out = {"flujos": None, "cond": {"fuente": info.get("fuente"), "vto": fut[-1][0].isoformat(),
+                                    "emision": str(by.get("fechaEmision") or "")[:10] or None,
+                                    "interes": by.get("interes"), "amortizacion": by.get("formaAmortizacion") or by.get("amortizacion"),
+                                    "moneda": info.get("moneda") or by.get("moneda"),
+                                    "ley": next((v for k, v in by.items() if "ley" in k.lower() or "jurisd" in k.lower()), None)},
+           "vto": fut[-1][0].isoformat()}
+    # lo ya amortizado y la fecha del último pago no vienen en el flujo: se reconstruyen para el residual y el corrido
+    residual = sum(a for _, _, a in fut)
+    paso = (fut[1][0] - fut[0][0]) if len(fut) > 1 else timedelta(days=182)
+    previo = (fut[0][0] - paso, 0.0, max(0.0, 100 - residual))
+    flows = [previo] + fut
+    out["flujos"] = bonds.tabla_flujos(flows, settle)
+    if info.get("moneda") == "pesos" or not precio_usd:
+        return out
+    m = bonds.bond_metrics(flows, precio_usd, settle)
+    if m and -20 < m["tir"] < 60:
+        out.update(m)
+    return out
+
+
 def ar_market():
     a = CFG["argentina"]
     bonds_rows = _d912("/live/arg_bonds")
@@ -595,6 +623,7 @@ def ar_market():
 
     # obligaciones negociables más operadas (la lista la arma la corrida diaria): precio en dólares MEP por 100 VN
     on_sel = read_json(HIST / "ons.json", {}) or {}
+    on_fl = read_json(HIST / "flujos_ons.json", {}) or {}
     ons_rows = []
     if on_sel.get("tickers"):
         try:
@@ -614,10 +643,15 @@ def ar_market():
                 c_, v_ = num(e_.get("c")) or 0, num(e_.get("v")) or 0
                 monto_usd += v_ * c_ / 100 * (1 if x in "DC" else 0)
             o_ = corp.get(b + "O") or {}
-            ons_rows.append({"ticker": b, "especie": sp, "nombre": (on_sel.get("nombres") or {}).get(b), "usd": usd,
-                             "precio": p_, "d": num(r.get("pct_change")), "vol": _vol(r),
-                             "monto_usd_dc": monto_usd, "monto_ars_o": (num(o_.get("v")) or 0) * (num(o_.get("c")) or 0) / 100,
-                             "monto_prom": (on_sel.get("monto_prom") or {}).get(b), **_chg(hist, sp, p_)})
+            row = {"ticker": sp, "base": b, "especie": sp, "nombre": (on_sel.get("nombres") or {}).get(b), "usd": p_ if usd else None,
+                   "precio": p_, "d": num(r.get("pct_change")), "vol": _vol(r), "tipo": "ON",
+                   "monto_usd_dc": monto_usd, "monto_ars_o": (num(o_.get("v")) or 0) * (num(o_.get("c")) or 0) / 100,
+                   "monto_prom": (on_sel.get("monto_prom") or {}).get(b), **_chg(hist, sp, p_)}
+            try:
+                row.update(_metricas_on(on_fl.get(b) or {}, p_ if usd else None, settle))
+            except Exception as e:  # noqa: BLE001
+                log.warning("ON %s: %s", b, e)
+            ons_rows.append(row)
         _marcar_operados(ons_rows)
     ced = {r["symbol"]: r for r in _d912("/live/arg_cedears")}
     def opcional(path):  # MEP/CCL implícitos: sin equivalente en BYMA; si data912 no responde, quedan vacíos
