@@ -37,6 +37,7 @@ GitHub puede demorar las corridas programadas entre 5 y 30 minutos. Si el reposi
 - **Atajos**: teclas 1 a 6 para cambiar de pestaña, ← y → para cambiar de subpestaña, `/` para buscar, Esc para cerrar una ficha.
 - **Si algo falla**: cada bloque de la página se dibuja por separado; si uno falla, en su lugar aparece un aviso y el resto sigue funcionando. La corrida "Prueba" abre cada pestaña en un navegador y avisa por mail si alguna tiene errores.
 - **ONs**: las 15 más operadas, con TIR, duration y spread contra la curva soberana ley NY. El flujo de fondos sale de la página pública de Rava de cada especie (se baja una vez por semana y queda en `history/flujos_ons.json`); las condiciones de emisión, de la ficha técnica de BYMA.
+- **Calendario**: vistas de día, semana y mes, y el filtro "Solo lo importante". Balances (Finnhub) y dividendos (Yahoo) de las megacaps, tu selección y los ADRs de `calendario_adrs`, agrupados en una línea por día; las 10 de `calendario_importantes` y los ADRs pasan el filtro de importantes. Las dos listas se editan en `config/instruments.json`.
 - **Foto diaria**: al final de cada corrida diaria (días hábiles) se guarda una fila con los datos clave en `history/historia_diaria.json` (rama `datos`), para tener historia propia de largo plazo.
 - **Curvas**: la línea punteada es la curva de hace 1 mes; las columnas "TIR 1 m" / "TEM 1 m" muestran el cambio en pb (en rojo si subió, es decir, si el precio cayó).
 - **Buscador** (arriba, o tecla `/`): escribí un ticker o un nombre (GD30, MELI, Galicia) y Enter abre su ficha.
