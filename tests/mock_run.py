@@ -104,6 +104,12 @@ def fake_get(url, params=None, headers=None, timeout=20, retries=2, as_json=True
         raise RuntimeError("403 desde el exterior (prueba del respaldo)")
     if "indec.gob.ar" in url or "fomccalendars" in url:
         raise RuntimeError("sin red en la prueba")
+    if re.search(r"rava\.com/perfil/[A-Z0-9]{4}[DC]$", url):   # flujo de fondos de una ON (tabla de la página de Rava)
+        filas = "".join(f"<tr><td>{d}</td><td>3,50</td><td>{a}</td><td>-</td><td>-</td></tr>" for d, a in
+                        [("18/01/2027", "0,00"), ("19/07/2027", "0,00"), ("17/01/2028", "0,00"), ("17/07/2028", "50,00"), ("17/01/2029", "50,00")])
+        class _ON: text = ("<title>ON</title><p>Pagos futuros cada 100 nominales, en dólares.</p><table><tr><th>Fecha</th><th>Interés</th><th>Amort.</th>"
+                           f"<th>Total</th><th>Saldo</th></tr>{filas}</table>")
+        return _ON
     if "rava.com/perfil/CAUCION" in url:
         d = int(url.split("%20")[1].rstrip("D"))
         class _H: text = f"<title>CAUCION {d}D Caución a {d} día{'s' if d > 1 else ''} $2{d % 5},10 (-1,50%) | Rava</title>"
