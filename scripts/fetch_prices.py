@@ -489,7 +489,7 @@ def _metricas_on(info, precio_usd, settle):
     """TIR, duration, flujo y condiciones de una ON a partir del flujo de Rava (pagos futuros por 100 VN)."""
     from datetime import date as _date
     fl = [(_date.fromisoformat(f), float(i), float(a)) for f, i, a in (info.get("flujos") or [])]
-    fut = [x for x in fl if x[0] > settle]
+    fut = [x for x in fl if x[0] > settle and (x[1] + x[2]) > 0]   # sin filas en cero (períodos sin pago)
     if not fut:
         return {}
     by = info.get("byma") or {}
