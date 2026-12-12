@@ -1004,10 +1004,24 @@
     const usd = (v) => (v == null ? "—" : `US$ ${fmt(v / 1e6, v < 1e5 ? 2 : 1)} M`);
     const fs = curvaSob();
     const spTxt = (r) => { const v = spreadOn(r, fs); return v == null ? `<span class="na">—</span>` : `${v > 0 ? "+" : ""}${fmt(v, 0)} pb`; };
-    const tabla = table(["Ticker", "Emisor", "Precio", "Día", "Mes", "TIR", "MD", `<span title="TIR de la ON menos la de la curva soberana ley NY a la misma duration">vs soberano</span>`, "Próx. pago", "Vto.", "Monto hoy", "Vol. rel."],
-      ons.map((r) => fila(r, [tk({ ...r, ticker: r.especie }), r.nombre ? `<span class="na nom" title="${esc(r.nombre)}">${esc(nombreCorto(r.nombre))}</span>` : `<span class="na">—</span>`,
-        r.precio != null ? `${r.usd != null ? "US$ " : "$ "}${fmt(r.precio, 2)}` : "—", chg(r.d), chg(r.m), r.tir != null ? pct(r.tir, 1) : `<span class="na">—</span>`, r.dur_mod != null ? fmt(r.dur_mod, 2) : `<span class="na">—</span>`,
-        spTxt(r), r.proximo_pago ? `${dmy(r.proximo_pago)}${r.monto_prox != null ? ` <span class="sub">${fmt(r.monto_prox, 2)}</span>` : ""}` : "—", r.vto ? dmy(r.vto) : "—", usd(hoy(r)), rel(r)])), [1]);
+    // cupón de los próximos 12 meses (por 100 VN) y rendimiento corriente, a partir del flujo
+    const cup12 = (r) => { if (!r.flujos || !r.flujos.length) return null; const lim = new Date(Date.now() + 365 * 864e5).toISOString().slice(0, 10);
+      return r.flujos.filter((f) => f[0] <= lim).reduce((a, f) => a + f[2], 0); };
+    const cO = columnas("ons",
+      [{ h: "Ticker", f: (r) => tk({ ...r, ticker: r.especie }) }, { h: "Emisor", f: (r) => (r.nombre ? `<span class="na nom" title="${esc(r.nombre)}">${esc(nombreCorto(r.nombre))}</span>` : `<span class="na">—</span>`) },
+       { h: "Precio", f: (r) => (r.precio != null ? `${r.usd != null ? "US$ " : "$ "}${fmt(r.precio, 2)}` : "—") }, { h: "Día", f: (r) => chg(r.d) },
+       { h: "TIR", f: (r) => (r.tir != null ? pct(r.tir, 1) : `<span class="na">—</span>`) }, { h: "MD", f: (r) => (r.dur_mod != null ? fmt(r.dur_mod, 2) : `<span class="na">—</span>`) },
+       { h: `<span title="TIR de la ON menos la de la curva soberana ley NY a la misma duration">vs soberano</span>`, n: "vs soberano", f: spTxt }],
+      [{ k: "mes", def: true, h: "Mes", n: "Variación del mes", f: (r) => chg(r.m) },
+       { k: "prox", def: true, h: "Próx. pago", n: "Próximo pago", f: (r) => (r.proximo_pago ? `${dmy(r.proximo_pago)}${r.monto_prox != null ? ` <span class="sub">${fmt(r.monto_prox, 2)}</span>` : ""}` : "—") },
+       { k: "vto", def: true, h: "Vto.", n: "Vencimiento", f: (r) => (r.vto ? dmy(r.vto) : "—") },
+       { k: "monto", def: true, h: "Monto hoy", n: "Monto operado hoy", f: (r) => usd(hoy(r)) }, { k: "volrel", def: true, h: "Vol. rel.", n: "Volumen relativo", f: rel },
+       { k: "cupon", h: `<span title="Intereses que paga en los próximos 12 meses, por 100 VN">Cupón 12 m</span>`, n: "Cupón de los próximos 12 meses", f: (r) => { const c = cup12(r); return c != null ? fmt(c, 2) : "—"; } },
+       { k: "rc", h: `<span title="Intereses de los próximos 12 meses sobre el precio">Rend. corr.</span>`, n: "Rendimiento corriente", f: (r) => { const c = cup12(r); return c != null && r.usd ? pct(c / r.usd * 100, 1) : "—"; } },
+       { k: "par", h: "Paridad", n: "Paridad", f: (r) => (r.paridad != null ? pct(r.paridad, 1) : "—") }, { k: "vt", h: "VT", n: "Valor técnico", f: (r) => (r.vt != null ? fmt(r.vt, 2) : "—") }]);
+    const fO = filtro("ons"), onsV = ons.filter((r) => (!fO.tramo || tramoDe(r.dur_mod) === fO.tramo) && (!fO.op || r.opero !== false));
+    const barraO = barraFiltros("ons", [{ k: "tramo", ops: [["", "Todo plazo"], ["corto", "Corto (MD < 2)"], ["medio", "Medio (2 a 5)"], ["largo", "Largo (> 5)"]] }], [{ k: "op", n: "Solo las que operaron" }]);
+    const tabla = `<div class="tabla-barra">${cO.boton}</div>` + (onsV.length ? table(cO.head, onsV.map((r) => fila(r, cO.row(r))), [1]) : `<div class="empty">Ninguna ON con los filtros elegidos.</div>`);
     const pts = ons.filter((r) => r.tir != null && r.dur_mod != null);
     // curva propia de las ONs (la soberana queda fuera de la escala: rinde varios puntos más y aplastaba el gráfico)
     const sp = pts.map((r) => ({ label: r.base || r.especie, v: spreadOn(r, fs), nombre: r.nombre })).filter((x) => x.v != null).sort((a, b) => a.v - b.v);
@@ -1017,7 +1031,7 @@
         { xlabel: "Duration modificada (años)", ylabel: "TIR %", title: "Curva de ONs" })
       + `<div class="note">Cada punto es una ON (especie en dólares MEP); la línea, el ajuste de la curva. Por encima de la línea, la ON rinde más que sus pares de igual duration.${tramo.length === 2 ? ` En este tramo, la curva soberana ley NY rinde entre ${pct(Math.min(...tramo), 1)} y ${pct(Math.max(...tramo), 1)}.` : ""}</div>`, { meta: m })}
       ${sp.length ? panel("Spread contra el soberano", barrasH(sp, " pb") + `<div class="note">TIR de cada ON menos la de la curva soberana ley NY a la misma duration, en pb. Negativo: el mercado le pide menos tasa que al Tesoro (mejor crédito).</div>`, { src: "" }) : ""}</div>` : "";
-    return panel("Obligaciones negociables · más operadas", tabla
+    return barraO + panel("Obligaciones negociables · más operadas", tabla
       + `<div class="note">Las ${ons.length} obligaciones negociables con más monto operado (promedio de las últimas 20 ruedas, sumando la especie en pesos, la de dólar MEP y la de cable). Precio por 100 VN de la especie en dólares MEP. TIR y duration: cálculo propio con el flujo de fondos de Rava (por 100 VN) y ese precio; tocá una fila para ver la ficha con el flujo. "vs soberano": TIR de la ON menos la de la curva soberana ley NY a la misma duration. La lista se actualiza sola cada día.</div>`, { meta: m, src: m.source ? `${esc(m.source.split(";")[0])} · ${hhmm(m.updated)}` : "" })
       + graf;
   }
