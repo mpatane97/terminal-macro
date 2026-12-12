@@ -851,7 +851,33 @@
     "nombres_panel_general": {
       "REIT": "REIT Ciclo Nova"
     },
-    "ons_cantidad": 15
+    "ons_cantidad": 15,
+    "_ons_sectores_nota": "Sector de cada emisor de ON: se busca la palabra (sin importar mayúsculas) en el nombre del emisor. Se agregan a mano.",
+    "ons_sectores": {
+      "YPF": "Petróleo y gas",
+      "Vista": "Petróleo y gas",
+      "Tecpetrol": "Petróleo y gas",
+      "Pampa": "Energía eléctrica",
+      "Vmos": "Petróleo y gas",
+      "Transportadora": "Petróleo y gas",
+      "TGS": "Petróleo y gas",
+      "Pan American": "Petróleo y gas",
+      "Pluspetrol": "Petróleo y gas",
+      "Capex": "Petróleo y gas",
+      "Chevron": "Petróleo y gas",
+      "Genneia": "Energía eléctrica",
+      "Central Puerto": "Energía eléctrica",
+      "MSU Energy": "Energía eléctrica",
+      "Telecom": "Telecomunicaciones",
+      "IRSA": "Real estate",
+      "Cresud": "Agro",
+      "Aeropuertos": "Infraestructura",
+      "Galicia": "Bancos y financieras",
+      "Macro": "Bancos y financieras",
+      "John Deere": "Bancos y financieras",
+      "Arcor": "Consumo",
+      "Loma Negra": "Materiales"
+    }
   },
   "earnings_top20": [
     "NVDA",
