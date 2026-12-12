@@ -424,3 +424,9 @@ h3.niv { margin: 10px 16px 0; font-size: 12px; font-weight: 600; }
 .fchip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #0a1428; font-weight: 600; }
 .fbusq { margin-left: auto; font: 13px var(--font-ui); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; width: 190px; }
 .fbusq:focus { outline: none; border-color: var(--accent); }
+
+/* ---------- Paneles plegables ---------- */
+h2.pleg-h { cursor: pointer; user-select: none; }
+h2.pleg-h .pleg-ic { font-style: normal; color: var(--accent); margin-right: 8px; font-size: 12px; }
+.panel.plegado > .body { display: none; }
+.panel.plegado > h2 { border-bottom: 0; }

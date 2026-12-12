@@ -879,6 +879,26 @@
   }
   const subnav = () => { const t = tabDe(current); return t.subs.length < 2 ? "" : `<nav class="subtabs" aria-label="${esc(t.n)}">${t.subs.map(([v, n]) => `<button data-sub="${v}" aria-selected="${v === current}">${esc(n)}</button>`).join("")}<span class="na subtabs-ayuda">← → para cambiar</span></nav>`; };
 
+  // paneles plegables (pestañas largas): se tocan desde el título y el estado queda guardado
+  const PLEG_VISTAS = { ar_pesos: ["Curva CER", "Inflación implícita (tasa fija vs. CER)", "Dólar linked", "Última licitación del Tesoro", "Bonos TAMAR", "Cauciones en pesos"] };
+  let PLEG = {};
+  try { PLEG = JSON.parse(localStorage.getItem("pleg") || "{}") || {}; } catch {}
+  function plegarPaneles(root) {
+    const cerrados = PLEG_VISTAS[current]; if (!cerrados) return;
+    root.querySelectorAll("section.panel > h2").forEach((h) => {
+      const t = (h.firstElementChild?.textContent || "").trim(), k = `${current}:${t}`;
+      const cerrado = PLEG[k] ?? cerrados.includes(t);
+      h.classList.add("pleg-h"); h.dataset.pleg = k; h.title = "Tocá para plegar o desplegar";
+      h.firstElementChild?.insertAdjacentHTML("afterbegin", `<i class="pleg-ic">${cerrado ? "▸" : "▾"}</i>`);
+      h.parentElement.classList.toggle("plegado", cerrado);
+    });
+  }
+  document.addEventListener("click", (e) => {
+    const h = e.target.closest("h2.pleg-h"); if (!h || e.target.closest("a, button, details")) return;
+    const sec = h.parentElement, cerr = !sec.classList.contains("plegado");
+    sec.classList.toggle("plegado", cerr); h.querySelector(".pleg-ic").textContent = cerr ? "▸" : "▾";
+    PLEG[h.dataset.pleg] = cerr; try { localStorage.setItem("pleg", JSON.stringify(PLEG)); } catch {}
+  });
   // notas largas: quedan plegadas detrás de un ⓘ
   function plegarNotas(root) {
     root.querySelectorAll(".note").forEach((n) => {
@@ -1887,7 +1907,7 @@
     ERR_UI.length = 0;
     const est = guardarEstado();
     $("#view").innerHTML = seguro("las subpestañas", subnav) + seguro("los números clave", () => (KP[current] ? KP[current]() : "")) + seguro("la pestaña", VIEWS[current]);
-    seguro("las notas", () => plegarNotas($("#view"))); seguro("el buscador", aplicarBusqueda);
+    seguro("las notas", () => plegarNotas($("#view"))); seguro("los paneles plegables", () => plegarPaneles($("#view"))); seguro("el buscador", aplicarBusqueda);
     restaurarEstado(est);
     document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.v === tabDe(current).k));
     const stale = [...Object.entries(P), ...Object.entries(D)].filter(([k, v]) => v && v.stale).map(([k]) => NOMBRES[k] || k);
