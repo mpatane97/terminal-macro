@@ -949,7 +949,22 @@
      { k: "anio", h: `<span title="Variación del precio en el año (sin contar cupones)">Precio año</span>`, n: "Variación del precio en el año", f: (r) => chg(r.y) },
      { k: "vol", h: "Vol (M)", n: "Volumen", f: (r) => fmt(r.vol, 1) }, { k: "par", h: "Paridad", n: "Paridad", f: (r) => pct(r.paridad, 1) },
      { k: "vt", h: "VT", n: "Valor técnico", f: (r) => fmt(r.vt, 2) }, { k: "dvto", h: "Días vto.", n: "Días al vencimiento", f: (r) => r.dias_vto ?? "—" }]);
-  const tablaBonos = (rows) => { const c = COLS_BONOS(); return `<div class="tabla-barra">${c.boton}</div>` + table(c.head, rows.map((r) => fila(r, c.row(r)))); };
+  /* ---------- Filtros por tabla: botones (guardados) y un buscador de texto ---------- */
+  let FILT = {}, BUSQ = {};
+  try { FILT = JSON.parse(localStorage.getItem("filt") || "{}") || {}; } catch {}
+  // grupos: [{k, ops: [[valor, texto]]}] (el primero de cada grupo es "todos"); chk: [{k, n}] interruptores
+  function barraFiltros(id, grupos, chk = []) {
+    const f = FILT[id] || {};
+    return `<div class="filtros" data-fid="${id}">${grupos.map((g) => `<span class="fgrupo">${g.ops.map(([v, n]) => `<button class="fchip" data-fk="${g.k}" data-fv="${v}" aria-pressed="${(f[g.k] || "") === v}">${esc(n)}</button>`).join("")}</span>`).join("")}
+      ${chk.map((c) => `<button class="fchip" data-fk="${c.k}" data-fv="${f[c.k] ? "" : "1"}" aria-pressed="${!!f[c.k]}">${esc(c.n)}</button>`).join("")}
+      <input class="fbusq" data-fid="${id}" type="search" placeholder="Filtrar por ticker…" value="${esc(BUSQ[id] || "")}" aria-label="Filtrar filas"></div>`;
+  }
+  const filtro = (id) => FILT[id] || {};
+  const tramoDe = (md) => (md == null ? "" : md < 2 ? "corto" : md <= 5 ? "medio" : "largo");
+  // filas que pasan los filtros de bonos (ley, tramo de duration y si operó hoy)
+  const pasaBono = (r) => { const f = filtro("bonos"); return (!f.tramo || tramoDe(r.dur_mod) === f.tramo) && (!f.op || r.opero !== false); };
+  const tablaBonos = (rows) => { const c = COLS_BONOS(), v = rows.filter(pasaBono);
+    return `<div class="tabla-barra">${c.boton}</div>` + (v.length ? table(c.head, v.map((r) => fila(r, c.row(r)))) : `<div class="empty">Ningún bono con los filtros elegidos.</div>`); };
 
   // Obligaciones negociables más operadas (la lista se arma cada día con el monto promedio de 20 ruedas)
   // TIR de la curva soberana ley NY (ajuste logarítmico) a una duration dada: referencia para el spread de las ONs
@@ -993,8 +1008,11 @@
     const ny = byMd(sob.filter((r) => r.ley === "NY")), ar = byMd(sob.filter((r) => r.ley === "Local"));
     for (const g of [ny, ar]) { const v = vsCurva(g, "dur_mod", "tir", 0.08); for (const r of g) r._vc = v[r.ticker]; }
     const m = meta(P, "ar_market");
-    const tablas = panel("Bonos USD · Ley Nueva York", tablaBonos(ny), { lead: true, meta: m })
-      + panel("Bonos USD · Ley Argentina", tablaBonos(ar), { meta: m });
+    const ley = filtro("bonos").ley || "";
+    const tablas = barraFiltros("bonos", [{ k: "ley", ops: [["", "Todas las leyes"], ["NY", "Ley NY"], ["Local", "Ley local"]] },
+        { k: "tramo", ops: [["", "Todo plazo"], ["corto", "Corto (MD < 2)"], ["medio", "Medio (2 a 5)"], ["largo", "Largo (> 5)"]] }], [{ k: "op", n: "Solo los que operaron" }])
+      + (ley !== "Local" ? panel("Bonos USD · Ley Nueva York", tablaBonos(ny), { lead: true, meta: m }) : "")
+      + (ley !== "NY" ? panel("Bonos USD · Ley Argentina", tablaBonos(ar), { lead: ley === "Local", meta: m }) : "");
     const grafico = panel("Curva en dólares MEP", curve([
         { name: "Ley Nueva York", cls: "s1", fit: true, points: ny.filter((r) => r.tir != null).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
         { name: "Ley Argentina", cls: "s2", fit: true, points: ar.filter((r) => r.tir != null).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
@@ -1854,7 +1872,7 @@
     ERR_UI.length = 0;
     const est = guardarEstado();
     $("#view").innerHTML = seguro("las subpestañas", subnav) + seguro("los números clave", () => (KP[current] ? KP[current]() : "")) + seguro("la pestaña", VIEWS[current]);
-    seguro("las notas", () => plegarNotas($("#view")));
+    seguro("las notas", () => plegarNotas($("#view"))); seguro("el buscador", aplicarBusqueda);
     restaurarEstado(est);
     document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.v === tabDe(current).k));
     const stale = [...Object.entries(P), ...Object.entries(D)].filter(([k, v]) => v && v.stale).map(([k]) => NOMBRES[k] || k);
@@ -1963,6 +1981,20 @@
     try { localStorage.setItem("cols", JSON.stringify(COLS)); } catch {}
     render();
   });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".fchip"); if (!b) return;
+    const id = b.closest(".filtros").dataset.fid, f = (FILT[id] = FILT[id] || {});
+    f[b.dataset.fk] = b.dataset.fv;
+    try { localStorage.setItem("filt", JSON.stringify(FILT)); } catch {}
+    render();
+  });
+  function aplicarBusqueda() {
+    document.querySelectorAll("#view .fbusq").forEach((inp) => {
+      const q = sinTilde(inp.value.trim()), cont = inp.closest(".filtros").parentElement;
+      cont.querySelectorAll("table tbody tr[data-tk], table tbody tr[data-acc], table tbody tr[data-emp]").forEach((tr) => { tr.hidden = !!q && !sinTilde(tr.cells[0]?.textContent || "").includes(q); });
+    });
+  }
+  document.addEventListener("input", (e) => { const i = e.target.closest(".fbusq"); if (!i) return; BUSQ[i.dataset.fid] = i.value; aplicarBusqueda(); });
   const guardarCal = () => { try { localStorage.setItem("calVista", calVista); localStorage.setItem("calImp", calImp ? "1" : "0"); } catch {} };
   document.addEventListener("click", (e) => {
     const v = e.target.closest(".cal-v"); if (v) { calVista = v.dataset.vista; guardarCal(); return render(); }

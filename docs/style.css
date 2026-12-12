@@ -415,3 +415,12 @@ h3.niv { margin: 10px 16px 0; font-size: 12px; font-weight: 600; }
 .cols-menu .na { font-size: 12px; }
 .cols-menu label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .cols-menu input { accent-color: var(--accent); }
+
+/* ---------- Filtros por tabla ---------- */
+.filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 2px 0; }
+.fgrupo { display: flex; gap: 4px; }
+.fchip { font: 500 12.5px var(--font-ui); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.fchip:hover { border-color: var(--accent); }
+.fchip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #0a1428; font-weight: 600; }
+.fbusq { margin-left: auto; font: 13px var(--font-ui); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; width: 190px; }
+.fbusq:focus { outline: none; border-color: var(--accent); }
