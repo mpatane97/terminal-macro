@@ -493,11 +493,14 @@ def _metricas_on(info, precio_usd, settle):
     if not fut:
         return {}
     by = info.get("byma") or {}
-    out = {"flujos": None, "cond": {"fuente": info.get("fuente"), "vto": fut[-1][0].isoformat(),
+    # ley: el ISIN local empieza con AR; uno internacional (US…, XS…) es una emisión bajo ley extranjera (casi siempre Nueva York)
+    isin = by.get("codigoIsin") or None
+    ley_on = None if not isin else "Argentina" if str(isin).upper().startswith("AR") else "Nueva York (emisión internacional)"
+    out = {"flujos": None, "ley": None if not isin else ("Local" if ley_on == "Argentina" else "NY"), "cond": {"fuente": info.get("fuente"), "vto": fut[-1][0].isoformat(),
                                     "emision": str(by.get("fechaEmision") or "")[:10] or None,
                                     "interes": by.get("interes"), "amortizacion": by.get("formaAmortizacion") or by.get("amortizacion"),
                                     "moneda": info.get("moneda") or by.get("moneda"),
-                                    "ley": next((v for k, v in by.items() if "ley" in k.lower() or "jurisd" in k.lower()), None)},
+                                    "ley": ley_on, "isin": isin, "emitido": by.get("montoNominal"), "emisor": by.get("emisor")},
            "vto": fut[-1][0].isoformat()}
     # lo ya amortizado y la fecha del último pago no vienen en el flujo: se reconstruyen para el residual y el corrido
     residual = sum(a for _, _, a in fut)
@@ -649,6 +652,10 @@ def ar_market():
                    "monto_prom": (on_sel.get("monto_prom") or {}).get(b), **_chg(hist, sp, p_)}
             try:
                 row.update(_metricas_on(on_fl.get(b) or {}, p_ if usd else None, settle))
+                if not row.get("nombre") and (row.get("cond") or {}).get("emisor"):
+                    row["nombre"] = " ".join(w.capitalize() if len(w) > 3 else w for w in str(row["cond"]["emisor"]).split())
+                nom = (row.get("nombre") or "").lower()
+                row["sector"] = next((sec for k, sec in a.get("ons_sectores", {}).items() if k.lower() in nom), None)
             except Exception as e:  # noqa: BLE001
                 log.warning("ON %s: %s", b, e)
             ons_rows.append(row)
