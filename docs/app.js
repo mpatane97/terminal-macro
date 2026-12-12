@@ -1215,9 +1215,24 @@
     const secDe = (t) => Object.keys(secs).find((k) => secs[k].includes(t));
     // referencia de sector: promedio de los demás papeles del mismo sector (sin contar al propio)
     const promSector = (t, k) => { const s = secDe(t); if (!s || s === "Otros") return null; const v = pl.filter((r) => r.ticker !== t && secs[s].includes(r.ticker) && r[k] != null).map((r) => r[k]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-    const panelT = panel("Panel líder", table(["Ticker", "Sector", "Precio", "Día", "Sem", "Mes", "Año", "vs. Merval (mes)", "vs. sector (mes)", "vs. Merval (año)", "Monto hoy", "Vol. rel."],
-        pl.map((r) => Object.assign(fila(r, [tk(r), `<span class="na">${esc(secDe(r.ticker) || "—")}</span>`, fmt(r.precio, 2), chg(r.d), chg(r.w), chg(r.m), chg(r.y),
-          chg(rel(r.m, mv.m)), chg(rel(r.m, promSector(r.ticker, "m"))), chg(rel(r.y, mv.y)), montoTxt(r), volRel(r)]), { acc: r.ticker, cls: `${r.opero === false ? "sinop " : ""}clic` })), [1])
+    // estadísticas de la corrida diaria (historia hasta el cierre anterior); la distancia al rango usa el precio de hoy
+    const st = (t) => (((blk(D, "fichas_acciones") || {}).stats) || {})[t] || {};
+    const dist = (v, ref) => (v != null && ref ? chg((v / ref - 1) * 100, 1) : `<span class="na">—</span>`);
+    const cL = columnas("lider",
+      [{ h: "Ticker", f: tk }, { h: "Sector", f: (r) => `<span class="na">${esc(secDe(r.ticker) || "—")}</span>` }, { h: "Precio", f: (r) => fmt(r.precio, 2) }, { h: "Día", f: (r) => chg(r.d) }, { h: "Mes", f: (r) => chg(r.m) }],
+      [{ k: "sem", def: true, h: "Sem", n: "Variación de la semana", f: (r) => chg(r.w) }, { k: "anio", def: true, h: "Año", n: "Variación del año", f: (r) => chg(r.y) },
+       { k: "vsm", def: true, h: "vs. Merval (mes)", n: "vs. Merval en el mes", f: (r) => chg(rel(r.m, mv.m)) }, { k: "vss", def: true, h: "vs. sector (mes)", n: "vs. su sector en el mes", f: (r) => chg(rel(r.m, promSector(r.ticker, "m"))) },
+       { k: "vsma", def: true, h: "vs. Merval (año)", n: "vs. Merval en el año", f: (r) => chg(rel(r.y, mv.y)) },
+       { k: "monto", def: true, h: "Monto hoy", n: "Monto operado hoy", f: montoTxt }, { k: "volrel", def: true, h: "Vol. rel.", n: "Volumen relativo", f: volRel },
+       { k: "usd", h: `<span title="Precio en pesos dividido el CCL de hoy">US$ CCL</span>`, n: "Precio en dólares (CCL)", f: (r) => (r.precio && ccl ? fmt(r.precio / ccl, 2) : "—") },
+       { k: "dmax", h: `<span title="Distancia del precio de hoy al máximo de las últimas 52 semanas">vs máx 52s</span>`, n: "Distancia al máximo de 52 semanas", f: (r) => dist(r.precio, st(r.ticker).max52) },
+       { k: "dmin", h: `<span title="Distancia del precio de hoy al mínimo de las últimas 52 semanas">vs mín 52s</span>`, n: "Distancia al mínimo de 52 semanas", f: (r) => dist(r.precio, st(r.ticker).min52) },
+       { k: "vol30", h: `<span title="Desvío de los rendimientos diarios de las últimas 30 ruedas, anualizado">Volat. 30 r</span>`, n: "Volatilidad de 30 ruedas (anual)", f: (r) => (st(r.ticker).vol30 != null ? pct(st(r.ticker).vol30, 0) : "—") },
+       { k: "beta", h: `<span title="Cuánto se mueve la acción cuando el Merval se mueve 1% (últimas 120 ruedas)">Beta</span>`, n: "Beta contra el Merval", f: (r) => (st(r.ticker).beta != null ? fmt(st(r.ticker).beta, 2) : "—") },
+       { k: "ma200", h: `<span title="Precio de hoy contra su promedio de las últimas 200 ruedas: arriba, tendencia alcista">vs media 200</span>`, n: "Precio contra la media de 200 ruedas", f: (r) => dist(r.precio, st(r.ticker).ma200) },
+       { k: "rsi", h: `<span title="Índice de fuerza relativa de 14 ruedas: más de 70, sobrecompra; menos de 30, sobreventa">RSI 14</span>`, n: "RSI de 14 ruedas", f: (r) => { const v = st(r.ticker).rsi14; return v == null ? "—" : `<span class="${v >= 70 ? "down" : v <= 30 ? "up" : ""}">${fmt(v, 0)}</span>`; } }]);
+    const panelT = panel("Panel líder", `<div class="tabla-barra">${cL.boton}</div>` + table(cL.head,
+        pl.map((r) => Object.assign(fila(r, cL.row(r)), { acc: r.ticker, cls: `${r.opero === false ? "sinop " : ""}clic` })), [1])
       + `<div class="note">"vs." = cuánto le ganó (verde) o perdió (rojo) cada acción a su referencia en el período, en pesos. Sector: promedio simple de los otros papeles del panel del mismo sector. Monto hoy: en dólares CCL. Vol. rel.: monto de hoy dividido el promedio de las 20 ruedas anteriores; resaltado desde 2× (actividad inusual), atenuado por debajo de 0,5×.</div>`, { lead: true, meta: m, src: srcAcc });
     const al = arm.adr_local || {};
     const adrs = panel("ADRs en Nueva York", table(["", "USD", "Día", "Sem", "Mes", "Año"], priceRows(mk.adrs, ["d", "w", "m", "y"])
