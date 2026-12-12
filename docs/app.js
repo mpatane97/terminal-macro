@@ -958,6 +958,13 @@
   // Treasury interpolado a una duration (para el spread de cada bono contra EE.UU.)
   const ustA = (x) => { const pl = { "3m": 0.25, "2y": 2, "5y": 5, "10y": 10, "30y": 30 }, c = ((blk(D, "treasuries") || {}).curva || []).map((r) => [pl[r.plazo], r.tasa]).filter((p) => p[0] != null && p[1] != null).sort((a, b) => a[0] - b[0]);
     if (!c.length || x == null) return null; if (x <= c[0][0]) return c[0][1]; for (let i = 0; i < c.length - 1; i++) if (x <= c[i + 1][0]) return c[i][1] + (c[i + 1][1] - c[i][1]) * (x - c[i][0]) / (c[i + 1][0] - c[i][0]); return c[c.length - 1][1]; };
+  // convexidad (años²), con capitalización anual y los flujos futuros por 100 VN
+  function convexidad(r) {
+    const liq = (blk(P, "ar_market") || {}).liquidacion; if (!r.flujos || r.tir == null || !liq) return null;
+    const y = r.tir / 100, t0 = new Date(liq + "T12:00:00Z"); let pv = 0, cx = 0;
+    for (const f of r.flujos) { const t = (new Date(f[0] + "T12:00:00Z") - t0) / 864e5 / 365; if (t <= 0) continue; const v = f[4] / Math.pow(1 + y, t); pv += v; cx += v * t * (t + 1); }
+    return pv ? cx / pv / Math.pow(1 + y, 2) : null;
+  }
   const COLS_BONOS = () => columnas("bonos",
     [{ h: "Ticker", f: tk }, { h: "Precio", f: (r) => fmt(r.usd, 2) }, { h: "Dif", n: "Día", f: (r) => chg(r.d) }, { h: "TIR", f: (r) => pct(r.tir, 1) },
      { h: `<span title="TIR del bono menos la de sus vecinos de duration, en pb. Positivo: rinde más (barato)">vs curva</span>`, n: "vs curva", f: (r) => vcCell(r._vc) },
@@ -967,6 +974,8 @@
      { k: "rc", h: `<span title="Cupón anual vigente sobre el precio: lo que paga en efectivo por año">Rend. corr.</span>`, n: "Rendimiento corriente", f: (r) => { const c = (r.cond || {}).cupon; return c != null && r.usd ? pct(c / r.usd * 100, 1) : "—"; } },
      { k: "cupon", h: "Cupón", n: "Cupón vigente", f: (r) => { const c = (r.cond || {}).cupon; return c != null ? pct(c, 3) : "—"; } },
      { k: "anio", h: `<span title="Variación del precio en el año (sin contar cupones)">Precio año</span>`, n: "Variación del precio en el año", f: (r) => chg(r.y) },
+     { k: "tir1s", h: `<span title="Cambio de la TIR en la última semana, en pb. Rojo: subió (el precio cayó)">TIR 1 s</span>`, n: "Cambio de TIR en la semana", f: (r) => dTasa(r.tir, (atras()[r.ticker] || {}).s) },
+     { k: "conv", h: `<span title="Convexidad: cuánto de más gana el precio si la TIR baja (o de menos pierde si sube) frente a lo que dice la duration">Convex.</span>`, n: "Convexidad", f: (r) => { const c = convexidad(r); return c != null ? fmt(c, 1) : "—"; } },
      { k: "vol", h: "Vol (M)", n: "Volumen", f: (r) => fmt(r.vol, 1) }, { k: "par", h: "Paridad", n: "Paridad", f: (r) => pct(r.paridad, 1) },
      { k: "vt", h: "VT", n: "Valor técnico", f: (r) => fmt(r.vt, 2) }, { k: "dvto", h: "Días vto.", n: "Días al vencimiento", f: (r) => r.dias_vto ?? "—" }]);
   /* ---------- Filtros por tabla: botones (guardados) y un buscador de texto ---------- */
@@ -1018,9 +1027,13 @@
        { k: "monto", def: true, h: "Monto hoy", n: "Monto operado hoy", f: (r) => usd(hoy(r)) }, { k: "volrel", def: true, h: "Vol. rel.", n: "Volumen relativo", f: rel },
        { k: "cupon", h: `<span title="Intereses que paga en los próximos 12 meses, por 100 VN">Cupón 12 m</span>`, n: "Cupón de los próximos 12 meses", f: (r) => { const c = cup12(r); return c != null ? fmt(c, 2) : "—"; } },
        { k: "rc", h: `<span title="Intereses de los próximos 12 meses sobre el precio">Rend. corr.</span>`, n: "Rendimiento corriente", f: (r) => { const c = cup12(r); return c != null && r.usd ? pct(c / r.usd * 100, 1) : "—"; } },
-       { k: "par", h: "Paridad", n: "Paridad", f: (r) => (r.paridad != null ? pct(r.paridad, 1) : "—") }, { k: "vt", h: "VT", n: "Valor técnico", f: (r) => (r.vt != null ? fmt(r.vt, 2) : "—") }]);
-    const fO = filtro("ons"), onsV = ons.filter((r) => (!fO.tramo || tramoDe(r.dur_mod) === fO.tramo) && (!fO.op || r.opero !== false));
-    const barraO = barraFiltros("ons", [{ k: "tramo", ops: [["", "Todo plazo"], ["corto", "Corto (MD < 2)"], ["medio", "Medio (2 a 5)"], ["largo", "Largo (> 5)"]] }], [{ k: "op", n: "Solo las que operaron" }]);
+       { k: "par", h: "Paridad", n: "Paridad", f: (r) => (r.paridad != null ? pct(r.paridad, 1) : "—") }, { k: "vt", h: "VT", n: "Valor técnico", f: (r) => (r.vt != null ? fmt(r.vt, 2) : "—") },
+       { k: "ley", h: `<span title="Por el ISIN: los locales empiezan con AR; los internacionales son emisiones bajo ley extranjera (casi siempre Nueva York)">Ley</span>`, n: "Ley", f: (r) => (r.ley === "NY" ? "NY" : r.ley === "Local" ? "Local" : "—") },
+       { k: "sector", h: "Sector", n: "Sector del emisor", f: (r) => `<span class="na">${esc(r.sector || "—")}</span>` }]);
+    const fO = filtro("ons"), onsV = ons.filter((r) => (!fO.tramo || tramoDe(r.dur_mod) === fO.tramo) && (!fO.op || r.opero !== false) && (!fO.ley || r.ley === fO.ley) && (!fO.sec || r.sector === fO.sec));
+    const secsO = [...new Set(ons.map((r) => r.sector).filter(Boolean))].sort();
+    const barraO = barraFiltros("ons", [{ k: "tramo", ops: [["", "Todo plazo"], ["corto", "Corto (MD < 2)"], ["medio", "Medio (2 a 5)"], ["largo", "Largo (> 5)"]] },
+      { k: "ley", ops: [["", "Todas las leyes"], ["NY", "Ley NY"], ["Local", "Ley local"]] }, ...(secsO.length > 1 ? [{ k: "sec", ops: [["", "Todos los sectores"], ...secsO.map((x) => [x, x])] }] : [])], [{ k: "op", n: "Solo las que operaron" }]);
     const tabla = `<div class="tabla-barra">${cO.boton}</div>` + (onsV.length ? table(cO.head, onsV.map((r) => fila(r, cO.row(r))), [1]) : `<div class="empty">Ninguna ON con los filtros elegidos.</div>`);
     const pts = ons.filter((r) => r.tir != null && r.dur_mod != null);
     // curva propia de las ONs (la soberana queda fuera de la escala: rinde varios puntos más y aplastaba el gráfico)
@@ -1507,7 +1520,8 @@
       c.amortizacion && ["Amortización", esc(c.amortizacion)], c.cer_inicial && ["CER inicial", fmt(c.cer_inicial, 4)],
       c.tem_emision != null && ["TEM de emisión", pct(c.tem_emision)], c.pago_final && !tamar && ["Pago final por 100 VN", fmt(c.pago_final, 3)],
       on && c.interes && ["Interés", esc(c.interes)], on && ["Moneda de pago", c.moneda ? esc(String(c.moneda).replace(/^./, (x) => x.toUpperCase())) : "—"], on && c.ley && ["Ley", esc(c.ley)],
-      !on && usd && ["Moneda de pago", "Dólares"], usd && r.ley && ["Ley", r.ley === "NY" ? "Nueva York" : "Argentina"],
+      !on && usd && ["Moneda de pago", "Dólares"], !on && usd && r.ley && ["Ley", r.ley === "NY" ? "Nueva York" : "Argentina"],
+      on && c.isin && ["ISIN", esc(c.isin)], on && c.emitido && ["Monto emitido", `${fmt(c.emitido / 1e6, 0)} M`],
       dlnk && ["Moneda", "Pesos, ajustado por A3500 del vencimiento"],
       c.fuente && ["Origen de las condiciones", esc(c.fuente)],
       tamar && c.margen != null && ["Tasa", `TAMAR bancos privados + ${fmt(c.margen, 2)} pts, capitaliza mensual`],
