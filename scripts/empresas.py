@@ -266,5 +266,8 @@ def armar(items, carpeta, finnhub_key=None, hilos=6):
         for k, lo, hi, nom in (("pe", 0, 2000, "P/E"), ("pe_fwd", 0, 1000, "P/E proyectado"), ("p_libro", float("-inf"), 200, "precio/valor libro")):
             if i.get(k) is not None and not lo < i[k] < hi:
                 avisos.append(f"{it['id']}: {nom} de {i[k]:,.1f}, fuera de rango")
-    return {"empresas": hechas, "caps": caps, "avisos": avisos, "sin_datos": sin, "respaldo_finnhub": respaldo,
+    # resumen para las columnas opcionales de la tabla (sin tener que abrir cada ficha)
+    claves = ("pe", "pe_fwd", "objetivo", "recom", "div", "beta", "crec_ganancias", "margen_neto")
+    resumen = {it["id"]: {k: (yahoo[it["id"]].get("info") or {}).get(k) for k in claves} for it in items if yahoo[it["id"]].get("info")}
+    return {"empresas": hechas, "caps": caps, "resumen": resumen, "avisos": avisos, "sin_datos": sin, "respaldo_finnhub": respaldo,
             "sin_info": [it["id"] for it in items if it["id"] not in sin and not yahoo[it["id"]].get("info")]}
