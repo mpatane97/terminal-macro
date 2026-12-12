@@ -93,6 +93,34 @@ def _verificar_moneda(fund, cap, ccl):
     return fund
 
 
+def _estadisticas(p, merval):
+    """Rango de 52 semanas, volatilidad de 30 ruedas, beta contra el Merval (120 ruedas), media de 200 ruedas y RSI de 14."""
+    import math
+    px = [x for x in p if x]
+    if len(px) < 30:
+        return {}
+    ult = px[-252:]
+    rets = [math.log(b / a) for a, b in zip(px[-31:-1], px[-30:]) if a and b]
+    vol = (sum((r - sum(rets) / len(rets)) ** 2 for r in rets) / (len(rets) - 1)) ** 0.5 * math.sqrt(252) * 100 if len(rets) > 5 else None
+    beta = None
+    if merval:
+        pares = [(a, b) for a, b in zip(p, merval) if a and b][-121:]
+        ra = [math.log(y[0] / x[0]) for x, y in zip(pares, pares[1:])]
+        rm = [math.log(y[1] / x[1]) for x, y in zip(pares, pares[1:])]
+        if len(rm) > 30:
+            ma, mm = sum(ra) / len(ra), sum(rm) / len(rm)
+            var = sum((x - mm) ** 2 for x in rm)
+            beta = sum((x - ma) * (y - mm) for x, y in zip(ra, rm)) / var if var else None
+    ma200 = sum(px[-200:]) / len(px[-200:]) if len(px) >= 120 else None
+    rsi = None
+    if len(px) > 15:
+        d = [b - a for a, b in zip(px[-15:-1], px[-14:])]
+        sube, baja = sum(x for x in d if x > 0) / 14, -sum(x for x in d if x < 0) / 14
+        rsi = 100.0 if not baja else 100 - 100 / (1 + sube / baja)
+    r = lambda v, n=2: round(v, n) if v is not None else None
+    return {"max52": r(max(ult), 3), "min52": r(min(ult), 3), "vol30": r(vol, 1), "beta": r(beta), "ma200": r(ma200, 3), "rsi14": r(rsi, 1)}
+
+
 def armar(cfg_ar, carpeta, dolares_hist, cierres, hilos=6, extra=(), nombres=None):
     """extra: acciones del panel general elegidas por monto operado (sin sector ni ADR)."""
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -150,7 +178,7 @@ def armar(cfg_ar, carpeta, dolares_hist, cierres, hilos=6, extra=(), nombres=Non
     with ThreadPoolExecutor(hilos) as ex:
         datos = dict(ex.map(info_adr, tickers))
 
-    hechas, sin = 0, []
+    hechas, sin, stats = 0, [], {}
     corte = (datetime.now() - timedelta(days=380)).strftime("%Y-%m-%d")
     for t in tickers:
         filas = [x for x in loc.get(t) or [] if x[0] >= corte]
@@ -185,6 +213,10 @@ def armar(cfg_ar, carpeta, dolares_hist, cierres, hilos=6, extra=(), nombres=Non
             doc.update({k: d[k] for k in ("info", "balances", "recomendaciones", "noticias", "fund") if d.get(k)})
         (carpeta / f"{t}.json").write_text(json.dumps(doc, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
         hechas += 1
+        try:
+            stats[t] = _estadisticas(doc["p"], doc.get("merval"))
+        except Exception as e:  # noqa: BLE001
+            log.warning("estadísticas %s: %s", t, e)
     if not hechas:
         raise RuntimeError("ninguna acción con historia")
     # controles: ratio del ADR (CCL implícito lejos del CCL) y valuaciones imposibles
@@ -207,4 +239,4 @@ def armar(cfg_ar, carpeta, dolares_hist, cierres, hilos=6, extra=(), nombres=Non
     # argentinas están caras o baratas contra su historia)
     from common import contexto
     m_usd = contexto([(d, c / _valor_al(ccl, d)) for d, c in merval if c and _valor_al(ccl, d)]) if merval else None
-    return {"acciones": hechas, "avisos": avisos, "sin_historia": sin, "con_adr": sorted(adrs), "ccl_hoy": ccl_hoy, "merval_usd": m_usd}
+    return {"acciones": hechas, "stats": stats, "avisos": avisos, "sin_historia": sin, "con_adr": sorted(adrs), "ccl_hoy": ccl_hoy, "merval_usd": m_usd}
