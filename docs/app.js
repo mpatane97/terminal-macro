@@ -1257,19 +1257,32 @@
     const prox = (id) => { const e = earn.filter((r) => r.ticker === id).sort((a, b) => (a.fecha < b.fecha ? -1 : 1))[0]; return e ? dmy(e.fecha) : "—"; };
     const spx = (mk.indices_eeuu || []).find((x) => x.id === "SPX") || {};
     const secs = Object.fromEntries((mk.sectores || []).map((x) => [x.id, x]));
-    const rows = (arr) => [...(arr || [])].sort((a, b) => (cap[b.id] ?? 0) - (cap[a.id] ?? 0)).map((r) => Object.assign(filaEmp(r), { emp: r.id, cls: "clic" }));
-    const filaEmp = (r) => {
-      const sx = secs[r.sector] || {};
-      const c = r.cedear ? cm[r.cedear] : null;
-      return [`${esc(r.nombre)}<span class="sub">${esc(r.id)}</span>`, cap[r.id] != null ? fmt(cap[r.id], 0) : "—", fmt(r.last, 2), chg(r.d), chg(r.m), chg(r.y),
-        chg(rel(r.m, spx.m)), chg(rel(r.y, spx.y)), `${chg(rel(r.y, sx.y))}<span class="sub" title="${esc(sx.nombre || "")}">${esc(sx.id || "")}</span>`, chg(r.dd52, 1), prox(r.id),
-        c ? `${fmt(c.ccl, 0)}` : (r.cedear ? "—" : `<span class="na">sin CEDEAR</span>`)];
-    };
-    const H = ["Empresa", "Cap. US$ mM", "Precio US$", "Día", "Mes", "Año", "vs S&P mes", "vs S&P año", "vs sector año", "vs máx 52s", "Balance", "CCL CEDEAR"];
+    const res = ((blk(D, "fichas_empresas") || {}).resumen) || {}, R = (id) => res[id] || {};
+    const cclHoy = byId((blk(P, "dolares") || {}).cotizaciones || [], "contadoconliqui").venta;
+    const REC = { strong_buy: "Compra fuerte", buy: "Compra", hold: "Mantener", underperform: "Bajo rendimiento", sell: "Venta", strong_sell: "Venta fuerte" };
+    const cE = columnas("emp",
+      [{ h: "Empresa", f: (r) => `${esc(r.nombre)}<span class="sub">${esc(r.id)}</span>` }, { h: "Precio US$", f: (r) => fmt(r.last, 2) }, { h: "Día", f: (r) => chg(r.d) }, { h: "Mes", f: (r) => chg(r.m) }, { h: "Año", f: (r) => chg(r.y) }],
+      [{ k: "cap", def: true, h: "Cap. US$ mM", n: "Capitalización", f: (r) => (cap[r.id] != null ? fmt(cap[r.id], 0) : "—") },
+       { k: "spm", def: true, h: "vs S&P mes", n: "vs. S&P 500 en el mes", f: (r) => chg(rel(r.m, spx.m)) }, { k: "spy", def: true, h: "vs S&P año", n: "vs. S&P 500 en el año", f: (r) => chg(rel(r.y, spx.y)) },
+       { k: "sec", def: true, h: "vs sector año", n: "vs. su sector en el año", f: (r) => { const sx = secs[r.sector] || {}; return `${chg(rel(r.y, sx.y))}<span class="sub" title="${esc(sx.nombre || "")}">${esc(sx.id || "")}</span>`; } },
+       { k: "dd52", def: true, h: "vs máx 52s", n: "Distancia al máximo de 52 semanas", f: (r) => chg(r.dd52, 1) }, { k: "bal", def: true, h: "Balance", n: "Próximo balance", f: (r) => prox(r.id) },
+       { k: "ccl", def: true, h: "CCL CEDEAR", n: "CCL implícito del CEDEAR", f: (r) => { const c = r.cedear ? cm[r.cedear] : null; return c ? `${fmt(c.ccl, 0)}` : (r.cedear ? "—" : `<span class="na">sin CEDEAR</span>`); } },
+       { k: "cclvs", h: `<span title="CCL implícito del CEDEAR contra el CCL del día: positivo, el CEDEAR está caro contra comprar la acción afuera">CEDEAR vs CCL</span>`, n: "CEDEAR contra el CCL del día", f: (r) => { const c = r.cedear ? cm[r.cedear] : null; return c && c.ccl && cclHoy ? chgInv((c.ccl / cclHoy - 1) * 100, 1) : "—"; } },
+       { k: "pe", h: "P/E", n: "P/E (últimos 12 meses)", f: (r) => (R(r.id).pe != null ? fmt(R(r.id).pe, 1) : "—") }, { k: "pef", h: "P/E proy.", n: "P/E proyectado", f: (r) => (R(r.id).pe_fwd != null ? fmt(R(r.id).pe_fwd, 1) : "—") },
+       { k: "obj", h: `<span title="Precio objetivo promedio de los analistas contra el precio de hoy">Potencial</span>`, n: "Potencial según analistas", f: (r) => (R(r.id).objetivo && r.last ? chg((R(r.id).objetivo / r.last - 1) * 100, 1) : "—") },
+       { k: "rec", h: "Recomendación", n: "Recomendación de los analistas", f: (r) => `<span class="na">${esc(REC[R(r.id).recom] || "—")}</span>` },
+       { k: "div", h: "Dividendo", n: "Rendimiento por dividendo", f: (r) => (R(r.id).div != null ? pct(R(r.id).div, 2) : "—") }, { k: "beta", h: "Beta", n: "Beta", f: (r) => (R(r.id).beta != null ? fmt(R(r.id).beta, 2) : "—") },
+       { k: "crec", h: "Crec. ganancias", n: "Crecimiento de ganancias", f: (r) => (R(r.id).crec_ganancias != null ? pct(R(r.id).crec_ganancias, 0) : "—") },
+       { k: "mn", h: "Margen neto", n: "Margen neto", f: (r) => (R(r.id).margen_neto != null ? pct(R(r.id).margen_neto, 0) : "—") }]);
+    const fE = filtro("emp"), pasaE = (r) => (!fE.sec || r.sector === fE.sec) && (!fE.dir || (fE.dir === "up" ? r.d > 0.0001 : r.d < -0.0001)) && (!fE.ced || (fE.ced === "si" ? !!r.cedear : !r.cedear));
+    const barraE = barraFiltros("emp", [{ k: "sec", ops: [["", "Todos los sectores"], ...(mk.sectores || []).map((x) => [x.id, x.nombre.replace(/^Sector\s*/i, "")])] },
+      { k: "dir", ops: [["", "Suben y bajan"], ["up", "Suben hoy"], ["down", "Bajan hoy"]] }, { k: "ced", ops: [["", "Con y sin CEDEAR"], ["si", "Con CEDEAR"], ["no", "Sin CEDEAR"]] }]);
+    const tablaE = (arr) => { const v = [...(arr || [])].filter(pasaE).sort((a, b) => (cap[b.id] ?? 0) - (cap[a.id] ?? 0));
+      return `<div class="tabla-barra">${cE.boton}</div>` + (v.length ? table(cE.head, v.map((r) => Object.assign(cE.row(r), { emp: r.id, cls: "clic" })), [0]) : `<div class="empty">Ninguna empresa con los filtros elegidos.</div>`); };
     const m = meta(P, "markets");
-    return `${panel("Grandes del S&P 500", table(H, rows(mk.megacaps_eeuu)), { lead: true, meta: m })}
-      ${panel("Gigantes fuera de EE.UU.", table(H, rows(mk.megacaps_global)) + `<div class="note">Precios en US$ de su ADR en EE.UU.; solo empresas con CEDEAR. Capitalización: cierre del día anterior. Cap.: capitalización en miles de millones de US$. Ordenadas por capitalización; hacé clic en un encabezado para reordenar. "vs." = cuánto le ganó (verde) o perdió (rojo) al S&P 500 o al ETF de su sector en EE.UU. (XLK tecnología, XLC comunicaciones, XLY consumo discrecional, XLP consumo básico, XLF financiero, XLV salud, XLE energía, XLB materiales, XLI industria).</div>`, { meta: m })}
-      ${panel("Tu selección", table(H, rows(mk.empresas_seleccion)) + `<div class="note">Empresas elegidas a mano (Argentina, Brasil, tecno). Se editan en config/instruments.json → empresas_seleccion.</div>`, { meta: m })}`;
+    return `${barraE}${panel("Grandes del S&P 500", tablaE(mk.megacaps_eeuu), { lead: true, meta: m })}
+      ${panel("Gigantes fuera de EE.UU.", tablaE(mk.megacaps_global) + `<div class="note">Precios en US$ de su ADR en EE.UU.; solo empresas con CEDEAR. Capitalización: cierre del día anterior. Cap.: capitalización en miles de millones de US$. Ordenadas por capitalización; hacé clic en un encabezado para reordenar. "vs." = cuánto le ganó (verde) o perdió (rojo) al S&P 500 o al ETF de su sector en EE.UU. (XLK tecnología, XLC comunicaciones, XLY consumo discrecional, XLP consumo básico, XLF financiero, XLV salud, XLE energía, XLB materiales, XLI industria).</div>`, { meta: m })}
+      ${panel("Tu selección", tablaE(mk.empresas_seleccion) + `<div class="note">Empresas elegidas a mano (Argentina, Brasil, tecno). Se editan en config/instruments.json → empresas_seleccion.</div>`, { meta: m })}`;
   }
 
   // Bolsas abiertas o cerradas (lunes a viernes, sin contemplar feriados)
