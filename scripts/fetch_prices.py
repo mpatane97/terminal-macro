@@ -505,7 +505,10 @@ def _metricas_on(info, precio_usd, settle):
     # lo ya amortizado y la fecha del último pago no vienen en el flujo: se reconstruyen para el residual y el corrido
     residual = sum(a for _, _, a in fut)
     paso = (fut[1][0] - fut[0][0]) if len(fut) > 1 else timedelta(days=182)
-    previo = (fut[0][0] - paso, 0.0, max(0.0, 100 - residual))
+    prev_d = fut[0][0] - paso
+    while prev_d > settle:   # primer cupón largo: el pago anterior tiene que quedar antes de la liquidación
+        prev_d -= paso
+    previo = (prev_d, 0.0, max(0.0, 100 - residual))
     flows = [previo] + fut
     out["flujos"] = bonds.tabla_flujos(flows, settle)
     if info.get("moneda") == "pesos" or not precio_usd:
@@ -646,7 +649,7 @@ def ar_market():
                 c_, v_ = num(e_.get("c")) or 0, num(e_.get("v")) or 0
                 monto_usd += v_ * c_ / 100 * (1 if x in "DC" else 0)
             o_ = corp.get(b + "O") or {}
-            row = {"ticker": sp, "base": b, "especie": sp, "nombre": (on_sel.get("nombres") or {}).get(b), "usd": p_ if usd else None,
+            row = {"ticker": sp, "base": b, "especie": sp, "nombre": (on_sel.get("nombres") or {}).get(b) or a.get("nombres_ons", {}).get(b), "usd": p_ if usd else None,
                    "precio": p_, "d": num(r.get("pct_change")), "vol": _vol(r), "tipo": "ON",
                    "monto_usd_dc": monto_usd, "monto_ars_o": (num(o_.get("v")) or 0) * (num(o_.get("c")) or 0) / 100,
                    "monto_prom": (on_sel.get("monto_prom") or {}).get(b), **_chg(hist, sp, p_)}
