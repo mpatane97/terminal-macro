@@ -877,6 +877,10 @@
       "John Deere": "Bancos y financieras",
       "Arcor": "Consumo",
       "Loma Negra": "Materiales"
+    },
+    "nombres_ons": {
+      "TLCM": "Telecom Argentina",
+      "IRCP": "IRSA"
     }
   },
   "earnings_top20": [
