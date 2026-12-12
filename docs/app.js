@@ -1048,12 +1048,27 @@
       <span><b>CER</b> ${fmt(bc.cer?.valor, 2)}</span><span><b>UVA</b> ${fmt(bc.uva?.valor, 2)}</span></div>`;
     const vcF = vsCurva(pf, "dias", "tem", 30), vcC = vsCurva(cer, "dur_mod", "tir", 0.08);
     const fwF = forwards(pf, (r) => r.dias, (r) => (r.pago_final && r.precio ? r.pago_final / r.precio : NaN), 20, 30);
-    const fija = panel("Tasa fija · LECAP y BONCAP", table(["Ticker", "Tipo", "Vto.", "Días", "Precio", "Dif", "Pago final", "TEM", `<span title="Cambio de la TEM en el último mes, en pb de TEM">TEM 1 m</span>`, `<span title="TEM de la letra menos la de la curva ajustada a su plazo, en pb de TEM. Positivo: rinde más que sus vecinos (barata)">vs curva</span>`, FW_TIT("TEM, entre vencimientos"), "TNA"],
-        pf.map((r) => fila(r, [tk(r), r.tipo, dmy(r.vto), r.dias, fmt(r.precio, 2), chg(r.d), fmt(r.pago_final, 2), pct(r.tem), dTasa(r.tem, (atras()[r.ticker] || {}).m), vcCell(vcF[r.ticker]), fwCell(fwF[r.ticker]), pct(r.tna, 1)])))
+    // columnas a elección y filtros (tipo, plazo, operados) de las tablas en pesos
+    const fP = filtro("pesos"), pasaP = (r, dias) => (!fP.plazo || (fP.plazo === "c" ? dias < 90 : fP.plazo === "m" ? dias >= 90 && dias <= 180 : dias > 180)) && (!fP.op || r.opero !== false);
+    const cpMap = Object.fromEntries(carryPesos().rows.map((x) => [x.r.ticker, x]));
+    const cF = columnas("fija",
+      [{ h: "Ticker", f: tk }, { h: "Vto.", f: (r) => dmy(r.vto) }, { h: "Días", f: (r) => r.dias }, { h: "Precio", f: (r) => fmt(r.precio, 2) }, { h: "Dif", n: "Día", f: (r) => chg(r.d) }, { h: "TEM", f: (r) => pct(r.tem) },
+       { h: `<span title="TEM de la letra menos la de la curva ajustada a su plazo, en pb de TEM. Positivo: rinde más que sus vecinas">vs curva</span>`, n: "vs curva", f: (r) => vcCell(vcF[r.ticker]) }],
+      [{ k: "tem1m", def: true, h: `<span title="Cambio de la TEM en el último mes, en pb de TEM">TEM 1 m</span>`, n: "Cambio de TEM en el mes", f: (r) => dTasa(r.tem, (atras()[r.ticker] || {}).m) },
+       { k: "fw", def: true, h: `<span title="TEM que el mercado descuenta para el tramo que empieza en el vencimiento de la letra anterior">Forward</span>`, n: "Tasa forward", f: (r) => fwCell(fwF[r.ticker]) },
+       { k: "real", h: `<span title="TEM descontada la inflación mensual que espera el REM hasta el vencimiento">Tasa real</span>`, n: "Tasa real (vs. REM)", f: (r) => { const x = cpMap[r.ticker]; return x && x.real != null ? `<span class="${x.real >= 0 ? "up" : "down"}">${x.real > 0 ? "+" : ""}${fmt(x.real, 2)}%</span>` : "—"; } },
+       { k: "be", h: `<span title="Inflación mensual que iguala la letra con un bono CER de igual plazo">Infl. implícita</span>`, n: "Inflación implícita (vs. CER)", f: (r) => (r.inflacion_implicita != null ? pct(r.inflacion_implicita) : "—") },
+       { k: "eq", h: `<span title="Mayorista al vencimiento que iguala invertir en la letra con comprar dólares hoy">Dólar equil.</span>`, n: "Dólar de equilibrio", f: (r) => { const x = cpMap[r.ticker]; return x && x.eq ? fmt(x.eq, 0) : "—"; } },
+       { k: "tipo", h: "Tipo", n: "Tipo (LECAP o BONCAP)", f: (r) => r.tipo }, { k: "pago", h: "Pago final", n: "Pago final por 100 VN", f: (r) => fmt(r.pago_final, 2) },
+       { k: "tna", h: "TNA", n: "TNA", f: (r) => pct(r.tna, 1) }, { k: "vol", h: "Vol (M)", n: "Volumen", f: (r) => (r.vol != null ? fmt(r.vol / 1e6, 1) : "—") }]);
+    const pfV = pf.filter((r) => (!fP.tipo || r.tipo === fP.tipo) && pasaP(r, r.dias));
+    const barraP = barraFiltros("pesos", [{ k: "tipo", ops: [["", "LECAP y BONCAP"], ["LECAP", "LECAP"], ["BONCAP", "BONCAP"]] },
+      { k: "plazo", ops: [["", "Todo plazo"], ["c", "Hasta 3 meses"], ["m", "3 a 6 meses"], ["l", "Más de 6 meses"]] }], [{ k: "op", n: "Solo las que operaron" }]);
+    const fija = panel("Tasa fija · LECAP y BONCAP", `<div class="tabla-barra">${cF.boton}</div>` + (pfV.length ? table(cF.head, pfV.map((r) => fila(r, cF.row(r)))) : `<div class="empty">Ninguna letra con los filtros elegidos.</div>`)
       + (() => { const la = blk(D, "lecaps_auto") || {}, sinPago = pf.filter((r) => r.pago_final == null).map((r) => r.ticker);
           return `<div class="note">"vs curva": pb de TEM por encima (verde, relativamente barata) o por debajo (roja, cara) de lo que marcan sus 4 vecinos de plazo; con menos de 30 días no se calcula. Forward: TEM que el mercado descuenta para el tramo entre el vencimiento de la letra indicada debajo (al menos 20 días antes) y el de esta; si va bajando a lo largo de la curva, el mercado espera bajas de tasa. Las letras nuevas se suman solas: el pago final se calcula con la TEM y la fecha de emisión de la ficha de BYMA (o del resultado de licitación de Finanzas).${(la.automaticas || []).length ? ` Calculadas automáticamente: ${esc(la.automaticas.join(", "))}.` : ""}${sinPago.length ? ` Todavía sin condiciones publicadas: ${esc(sinPago.join(", "))} (se reintenta cada día).` : ""}</div>`; })(), { lead: true, meta: m });
     const cerT = panel("Bonos CER", table(["Ticker", "Vto.", "Días", "Precio", "Dif", "TIR real", "TIR 1 m", "vs curva", "MD"],
-        cer.map((r) => fila(r, [tk(r) + (r.auto ? `<span class="sub" title="Dado de alta automáticamente con la ficha de BYMA">auto</span>` : ""), dmy(r.vto), r.dias_vto ?? "—", fmt(r.precio, 2), chg(r.d), pct(r.tir), dTasa(r.tir, (atras()[r.ticker] || {}).m), vcCell(vcC[r.ticker]), fmt(r.dur_mod, 2)])))
+        cer.filter((r) => pasaP(r, r.dias_vto ?? 9999)).map((r) => fila(r, [tk(r) + (r.auto ? `<span class="sub" title="Dado de alta automáticamente con la ficha de BYMA">auto</span>` : ""), dmy(r.vto), r.dias_vto ?? "—", fmt(r.precio, 2), chg(r.d), pct(r.tir), dTasa(r.tir, (atras()[r.ticker] || {}).m), vcCell(vcC[r.ticker]), fmt(r.dur_mod, 2)])))
       + `<div class="note">TIR real: precio deflactado por CER (t−10 hábiles) sobre el CER inicial de cada bono. "vs curva": pb de TIR por encima (verde, barato) o por debajo (rojo, caro) de lo que marcan sus 4 vecinos de duration. Los CER con cupón y amortización (TX) suelen rendir distinto a los cero cupón por su estructura, no necesariamente por estar baratos.</div>`, { meta: m });
     const cerCurva = panel("Curva CER", curve([{ name: "TIR real", cls: "s2", fit: true, points: cer.filter((r) => r.tir != null).map((r) => ({ x: r.dur_mod, y: r.tir, label: r.ticker, sinop: r.opero === false })) },
         { name: "Hace 1 mes (punteada)", cls: "ghost", fit: true, nodots: true, nolabel: true, ghost: true, points: curvaAtras(cer, "dur_mod", "tir", 30 / 365) }],
@@ -1138,7 +1153,7 @@
         tamar.map((r) => fila(r, [tk(r), dmy(r.vto), fmt(r.precio, 2), r.cond?.margen != null ? `+${fmt(r.cond.margen, 1)}` : "—",
           fmt(r.pago_final, 2), `<b>${pct(r.tir)}</b>`, pct(r.tem_mercado)])))
       + `<div class="note">Capitalizan mensualmente a TAMAR (bancos privados) + margen hasta el vencimiento. Pago final proyectado: TAMAR publicada desde la emisión y, para lo que falta, la última (${tu ? `${fmt(tu[1], 2)}% del ${dmy(tu[0])}` : "—"}). Si la TAMAR baja, el pago final y la TIR bajan.</div>`, { meta: meta(D, "tamar_terms") });
-    return `${rueda()}${ref}${eqT}<div class="cols-split"><div class="view">${fija}</div><div class="sticky view">${curvaPesos}${cauT}</div></div>
+    return `${rueda()}${ref}${eqT}${barraP}<div class="cols-split"><div class="view">${fija}</div><div class="sticky view">${curvaPesos}${cauT}</div></div>
       <div class="cols-split"><div class="view">${cerT}</div><div class="sticky">${cerCurva}</div></div>
       <div class="cols-split"><div class="view">${beT}${dlT}</div><div class="view">${licT}${tam}</div></div>`;
   }
